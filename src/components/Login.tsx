@@ -29,7 +29,7 @@ export function Login() {
         <Input type="email" required autoFocus placeholder="you@email.com" value={email} onChange={(e) => setEmail(e.target.value)} />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Code sent to {email}</p>
+          <p className="text-sm text-muted-foreground">Sent to {email}. Type the code, or just tap the link in the email.</p>
           <Input
             required
             autoFocus

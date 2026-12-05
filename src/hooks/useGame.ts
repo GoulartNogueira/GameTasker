@@ -50,13 +50,14 @@ export function useGame() {
     setStateRaw(next)
   }, [])
 
+  const [loadError, setLoadError] = useState<string | null>(null)
   const reload = useCallback(async () => {
     const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000)
     setState(await api.loadState(localTime(since, rules.timeZone).day))
   }, [now, rules.timeZone, setState])
 
   useEffect(() => {
-    if (!stateRef.current) reload().catch((e) => toast.error(e.message))
+    if (!stateRef.current) reload().catch((e: Error) => setLoadError(e.message))
   }, [reload])
 
   /** Optimistic update, then persist; on failure, resync from the server. */
@@ -139,7 +140,7 @@ export function useGame() {
     },
   }
 
-  return { state, today, hour, rules, actions }
+  return { state, loadError, today, hour, rules, actions }
 }
 
 export type Game = ReturnType<typeof useGame>
