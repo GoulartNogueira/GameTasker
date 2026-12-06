@@ -9,6 +9,9 @@ import {
   dayToReview,
   levelInfo,
   phase,
+  planIndex,
+  planTasks,
+  subtreePoints,
   resolveReview,
   streakMultiplier,
 } from './logic'
@@ -53,7 +56,9 @@ describe('day phase', () => {
   const T = '2026-12-03'
   it('plans before cutoff, free after', () => {
     expect(phase([], T, 9, r)).toBe('planning')
-    expect(phase([], T, 10, r)).toBe('free')
+    expect(phase([], T, 11, r)).toBe('planning')
+    expect(phase([], T, 12, r)).toBe('free')
+    expect(phase([{ day: T, status: 'planned', task_ids: ['a'] }], T, 9, r)).toBe('planning')
   })
   it('review wins when a previous commitment is unresolved', () => {
     const days: Day[] = [{ day: '2026-12-01', status: 'committed', task_ids: ['a'] }]
@@ -71,11 +76,17 @@ describe('commit', () => {
   const T = '2026-12-03'
   it('enforces capacity, leaves and cutoff', () => {
     const s = state([task('a', { size: 'L' }), task('b', { size: 'M' }), task('p'), task('c', { parent_id: 'p' })])
-    expect(commitError(s, ['a'], T, 8, r)).toBeNull()
-    expect(commitError(s, ['a', 'b'], T, 8, r)).toMatch(/capacity/)
-    expect(commitError(s, ['p'], T, 8, r)).toMatch(/subtasks/)
-    expect(commitError(s, ['a'], T, 11, r)).toMatch(/closed/)
-    expect(commitError(s, [], T, 8, r)).toMatch(/at least/)
+    expect(commitError(s, ['a'], T, T, 8, r)).toBeNull()
+    expect(commitError(s, ['a', 'b'], T, T, 8, r)).toMatch(/capacity/)
+    expect(commitError(s, ['p'], T, T, 8, r)).toMatch(/subtasks/)
+    expect(commitError(s, ['a'], T, T, 12, r)).toMatch(/closed/)
+    expect(commitError(s, [], T, T, 8, r)).toMatch(/at least/)
+  })
+  it('window: from the day before until cutoff of the day itself', () => {
+    const s = state([task('a')])
+    expect(commitError(s, ['a'], '2026-12-04', T, 23, r)).toBeNull()
+    expect(commitError(s, ['a'], '2026-12-05', T, 8, r)).toMatch(/early/)
+    expect(commitError(s, ['a'], '2026-12-02', T, 8, r)).toMatch(/closed/)
   })
 })
 
@@ -145,5 +156,28 @@ describe('review', () => {
     expect(next.xp).toBeGreaterThan(500)
     expect(next.tasks.find((t) => t.id === 'b')!.position).toBeLessThan(0)
     expect(next.tasks.find((t) => t.id === 'a')!.done_day).toBe(D)
+  })
+})
+
+describe('planning', () => {
+  const T = '2026-12-03'
+  it('moves tasks between plans, never touches committed days', () => {
+    const days: Day[] = [
+      { day: '2026-12-04', status: 'planned', task_ids: ['a', 'b'] },
+      { day: T, status: 'committed', task_ids: ['c'] },
+    ]
+    const ch = planTasks(days, ['a'], '2026-12-08', T)
+    expect(ch).toEqual([
+      { day: '2026-12-04', status: 'planned', task_ids: ['b'] },
+      { day: '2026-12-08', status: 'planned', task_ids: ['a'] },
+    ])
+    expect(planTasks(days, ['a'], T, T)).toEqual([{ day: '2026-12-04', status: 'planned', task_ids: ['b'] }])
+    expect(planTasks(days, ['b'], null, T)).toEqual([{ day: '2026-12-04', status: 'planned', task_ids: ['a'] }])
+    expect(planIndex(days, T).get('c')?.status).toBe('committed')
+    expect(planIndex(days, '2026-12-05').size).toBe(0)
+  })
+  it('parent points = sum of open leaves', () => {
+    const ts = [task('p', { size: 'L' }), task('a', { parent_id: 'p', size: 'M' }), task('b', { parent_id: 'p' }), task('c', { parent_id: 'p', done_at: 'x' })]
+    expect(subtreePoints(ts, ts[0], r)).toBe(4)
   })
 })

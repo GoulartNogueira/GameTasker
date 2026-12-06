@@ -8,7 +8,7 @@ export interface Rules {
   sizes: Record<Size, { label: string; points: number; xp: number }>
   questBonus: number
   capacity: number
-  /** Local hour (0-23) before which today's commitment can be made. */
+  /** Local hour (0-23) before which today's commitment can be made. Tomorrow's can be made any time today. */
   commitCutoffHour: number
   commitMultiplier: number
   sealBonus: number
@@ -27,7 +27,7 @@ export const BASE_RULES: Rules = {
   },
   questBonus: 20,
   capacity: 10,
-  commitCutoffHour: 10,
+  commitCutoffHour: 12,
   commitMultiplier: 2,
   sealBonus: 20,
   streakStep: 0.1,

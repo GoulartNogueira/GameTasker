@@ -1,82 +1,124 @@
-import { Lock } from 'lucide-react'
-import { useState } from 'react'
+import { CalendarPlus, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { isLeaf, isOpen, phase as getPhase, points } from '@/game/logic'
-import type { GameState, Task } from '@/game/types'
+import { ancestry, canCommit, dayTasks, isOpen, phase as getPhase, points } from '@/game/logic'
+import type { GameState } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
-import { AddTask, TaskList, type TreeCtx } from './TaskTree'
+import { cn, dayLabel } from '@/lib/utils'
+import { AddTask, TaskList, TaskRow, type TreeCtx } from './TaskTree'
 
-export function Today({ game, state }: { game: Game; state: GameState }) {
+export function DayCard({ day, game, state, ctx, onPlan }: { day: string; game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void }) {
   const { today, hour, rules, actions } = game
-  const phase = getPhase(state.days, today, hour, rules)
-  const todayRow = state.days.find((d) => d.day === today)
-  const committedIds = todayRow?.status === 'committed' || todayRow?.status === 'sealed' ? todayRow.task_ids : []
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-
-  // Drop selections that are no longer committable (completed, split, deleted).
-  const picked = [...selected].map((id) => state.tasks.find((t) => t.id === id)).filter((t): t is Task => !!t && isLeaf(state.tasks, t))
-  const pts = points(picked, rules)
-  const toggleSelect = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s)
-      if (!n.delete(id)) n.add(id)
-      return n
-    })
-
-  const ctx: TreeCtx = { tasks: state.tasks, phase, committed: new Set(committedIds), selected, toggleSelect, actions }
-  const committedTasks = committedIds.map((id) => state.tasks.find((t) => t.id === id)).filter((t): t is Task => !!t)
-  const doneToday = state.tasks.filter((t) => t.done_day === today && !committedIds.includes(t.id))
+  const row = state.days.find((d) => d.day === day)
+  const ts = dayTasks(row, state.tasks)
+  const isToday = day === today
+  const status = isToday ? getPhase(state.days, today, hour, rules) : row?.status ?? 'none'
+  const locked = row?.status === 'committed' || row?.status === 'sealed'
+  const committable = canCommit(state.days, day, today, hour, rules)
+  const pts = points(ts.filter(isOpen), rules)
+  const over = pts > rules.capacity
+  const doneCount = ts.filter((t) => !isOpen(t)).length
 
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-28">
-      {(phase === 'committed' || phase === 'sealed') && (
-        <section className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 dark:bg-amber-950/30">
-          <h2 className="mb-2 flex items-center gap-2 font-bold">
-            {phase === 'sealed' ? '🏆 Day sealed!' : <><Lock className="size-4" /> Today's commitment</>}
-            <span className="ml-auto text-sm font-normal text-muted-foreground">
-              {committedTasks.filter((t) => !isOpen(t)).length}/{committedTasks.length}
-            </span>
-          </h2>
-          <ul className="flex flex-col gap-1">
-            {committedTasks.map((t) => (
-              <li key={t.id} className="flex min-h-10 items-center gap-2">
-                <Checkbox
-                  className="size-5"
-                  checked={!isOpen(t)}
-                  disabled={!isOpen(t) || !isLeaf(state.tasks, t)}
-                  onCheckedChange={() => actions.complete(t.id)}
-                />
-                <span className={!isOpen(t) ? 'text-muted-foreground line-through' : ''}>{t.title}</span>
-                <span className="ml-auto text-xs font-semibold text-muted-foreground">{t.size}</span>
-              </li>
-            ))}
-          </ul>
-          {phase === 'committed' && <p className="mt-2 text-xs text-muted-foreground">×{rules.commitMultiplier} XP each · finish all for +{rules.sealBonus} and 🔥+1</p>}
-        </section>
+    <section
+      className={cn(
+        'rounded-xl border p-3',
+        locked && 'border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/30',
+        row?.status === 'sealed' && 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30',
+      )}
+    >
+      <h2 className="mb-1 flex items-center gap-2 font-bold">
+        {row?.status === 'sealed' ? '🏆' : locked ? <Lock className="size-4" /> : null}
+        {dayLabel(day, today)}
+        <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
+          {locked ? `${doneCount}/${ts.length} done` : ts.length > 0 && <span className={cn(over && 'font-bold text-amber-700')}>{pts}/{rules.capacity} pt</span>}
+        </span>
+      </h2>
+
+      {ts.length > 0 && (
+        <div className="flex flex-col">
+          {ts.map((t) => (
+            <TaskRow key={t.id} task={t} ctx={ctx} path={ancestry(state.tasks, t).join(' › ') || undefined} hidePlan />
+          ))}
+        </div>
       )}
 
-      {phase === 'planning' && (
-        <section className="rounded-xl border bg-muted/40 p-3 text-sm">
-          <p className="font-semibold">🌅 Plan your day</p>
-          <p className="text-muted-foreground">
-            Tap <b>+ Today</b> on up to {rules.capacity} points (S=1 M=3 L=8) before {rules.commitCutoffHour}:00. Committed quests earn ×{rules.commitMultiplier} XP.
-          </p>
-        </section>
+      {row?.status === 'committed' && <p className="mt-1 text-xs text-muted-foreground">×{rules.commitMultiplier} XP each · finish all for +{rules.sealBonus} and 🔥+1</p>}
+
+      {!locked && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {isToday && status === 'free' ? (
+            <p className="text-sm text-muted-foreground">{row?.status === 'skipped' ? 'Skipped' : `Commit window closed at ${rules.commitCutoffHour}:00`} — free day, everything is a side quest.</p>
+          ) : (
+            <>
+              <Button size="sm" variant={ts.length ? 'outline' : 'default'} onClick={() => onPlan(day)}>
+                <CalendarPlus /> {ts.length ? 'Edit plan' : `Plan ${dayLabel(day, today).toLowerCase()}`}
+              </Button>
+              {ts.length > 0 &&
+                (committable ? (
+                  <Button size="sm" className="ml-auto" disabled={over} onClick={() => actions.commit(day)}>
+                    🔒 Commit
+                  </Button>
+                ) : (
+                  <span className="ml-auto text-xs text-muted-foreground">Commit opens the day before</span>
+                ))}
+              {isToday && ts.length === 0 && (
+                <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={actions.skip}>
+                  Skip today
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {!locked && ts.length > 0 && committable && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {over ? `Over capacity — max ${rules.capacity} pt.` : `Commit for ×${rules.commitMultiplier} XP${isToday ? ` · until ${rules.commitCutoffHour}:00` : ''}.`}
+        </p>
+      )}
+    </section>
+  )
+}
+
+export function Today({ game, state, ctx, onPlan }: { game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void }) {
+  const { today, tomorrow, actions, rules } = game
+  const later = state.days
+    .filter((d) => d.day > tomorrow && dayTasks(d, state.tasks).length > 0)
+    .sort((a, b) => a.day.localeCompare(b.day))
+  const doneToday = state.tasks.filter((t) => t.done_day === today && !state.days.some((d) => d.day === today && d.task_ids.includes(t.id)))
+
+  return (
+    <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
+      <DayCard day={today} game={game} state={state} ctx={ctx} onPlan={onPlan} />
+      <DayCard day={tomorrow} game={game} state={state} ctx={ctx} onPlan={onPlan} />
+
+      {later.length > 0 && (
+        <details className="rounded-xl border p-3">
+          <summary className="cursor-pointer font-semibold">
+            Later <span className="text-sm font-normal text-muted-foreground">({later.reduce((n, d) => n + dayTasks(d, state.tasks).length, 0)})</span>
+          </summary>
+          {later.map((d) => (
+            <div key={d.day} className="mt-2">
+              <button className="text-xs font-semibold text-muted-foreground" onClick={() => onPlan(d.day)}>
+                {dayLabel(d.day, today)} {d.status === 'committed' && '🔒'}
+              </button>
+              {dayTasks(d, state.tasks).map((t) => (
+                <TaskRow key={t.id} task={t} ctx={ctx} path={ancestry(state.tasks, t).join(' › ') || undefined} hidePlan />
+              ))}
+            </div>
+          ))}
+        </details>
       )}
 
-      {phase === 'free' && <p className="text-center text-sm text-muted-foreground">Free day — every quest is a side quest. Have fun.</p>}
-
-      <AddTask onAdd={(title, size) => actions.addTask(title, size, null)} />
-
-      <section>
-        <TaskList parentId={null} ctx={ctx} />
-        {!state.tasks.some(isOpen) && <p className="py-8 text-center text-muted-foreground">No quests yet. Add one above ☝️</p>}
+      <section className="mt-2 flex flex-col gap-2">
+        <h2 className="font-bold">Not planned</h2>
+        <AddTask rules={rules} onAdd={(title, size) => actions.addTask(title, size, null)} />
+        <TaskList parentId={null} ctx={{ ...ctx, unplannedOnly: true }} />
+        {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Add one above ☝️</p>}
       </section>
 
       {doneToday.length > 0 && (
         <details className="text-sm text-muted-foreground">
-          <summary>Done today ({doneToday.length})</summary>
+          <summary>Side quests done today ({doneToday.length})</summary>
           <ul className="mt-1 ml-4 list-disc">
             {doneToday.map((t) => (
               <li key={t.id} className="line-through">
@@ -85,22 +127,6 @@ export function Today({ game, state }: { game: Game; state: GameState }) {
             ))}
           </ul>
         </details>
-      )}
-
-      {phase === 'planning' && (
-        <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur">
-          <div className="mx-auto flex max-w-md items-center gap-2">
-            <span className={pts > rules.capacity ? 'font-bold text-amber-700' : 'font-semibold'}>
-              {pts}/{rules.capacity} pts
-            </span>
-            <Button variant="ghost" className="ml-auto" onClick={actions.skip}>
-              Skip today
-            </Button>
-            <Button disabled={picked.length === 0 || pts > rules.capacity} onClick={() => actions.commit(picked.map((t) => t.id))}>
-              🔒 Commit
-            </Button>
-          </div>
-        </div>
       )}
     </main>
   )

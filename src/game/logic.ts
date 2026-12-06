@@ -1,5 +1,6 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
 import type { Rules } from './rules'
+import { addDays } from './time'
 import type { Day, Effects, GameState, Task } from './types'
 
 // ---------- XP, streak, level ----------
@@ -39,6 +40,27 @@ export function points(tasks: Task[], r: Rules): number {
   return tasks.reduce((sum, t) => sum + (t.size ? r.sizes[t.size].points : 0), 0)
 }
 
+/** Sum of points of open sized leaves under (and including) `t`. Parents have no own size. */
+export function subtreePoints(tasks: Task[], t: Task, r: Rules): number {
+  if (!isOpen(t)) return 0
+  if (isLeaf(tasks, t)) return t.size ? r.sizes[t.size].points : 0
+  return tasks.filter((c) => c.parent_id === t.id).reduce((s, c) => s + subtreePoints(tasks, c, r), 0)
+}
+
+/** Open sized leaves under `t` (or `t` itself), in tree order. */
+export function openLeaves(tasks: Task[], t: Task): Task[] {
+  if (!isOpen(t)) return []
+  if (isLeaf(tasks, t)) return t.size ? [t] : []
+  return children(tasks, t.id).flatMap((c) => openLeaves(tasks, c))
+}
+
+/** Titles of ancestors, root first. */
+export function ancestry(tasks: Task[], t: Task): string[] {
+  const out: string[] = []
+  for (let p = tasks.find((x) => x.id === t.parent_id); p; p = tasks.find((x) => x.id === p!.parent_id)) out.unshift(p.title)
+  return out
+}
+
 /** Position that puts a new/moved task at the top (or bottom) of its siblings. */
 export function edgePosition(tasks: Task[], parentId: string | null, edge: 'top' | 'bottom', exceptId?: string): number {
   const ps = tasks.filter((t) => t.parent_id === parentId && t.id !== exceptId).map((t) => t.position)
@@ -58,14 +80,22 @@ export function dayToReview(days: Day[], today: string): Day | undefined {
 export function phase(days: Day[], today: string, hour: number, r: Rules): Phase {
   if (dayToReview(days, today)) return 'review'
   const d = days.find((x) => x.day === today)
-  if (!d) return hour < r.commitCutoffHour ? 'planning' : 'free'
+  if (!d || d.status === 'planned') return hour < r.commitCutoffHour ? 'planning' : 'free'
   if (d.status === 'committed') return 'committed'
   if (d.status === 'sealed') return 'sealed'
   return 'free' // skipped (broken can only be a past day)
 }
 
-export function commitError(state: GameState, ids: string[], today: string, hour: number, r: Rules): string | null {
-  if (phase(state.days, today, hour, r) !== 'planning') return 'Commitment is closed for today.'
+/** A day can be committed from the day before until the cutoff hour of the day itself. */
+export function canCommit(days: Day[], day: string, today: string, hour: number, r: Rules): boolean {
+  const d = days.find((x) => x.day === day)
+  if (d && d.status !== 'planned') return false
+  if (day === today) return phase(days, today, hour, r) === 'planning'
+  return day === addDays(today, 1)
+}
+
+export function commitError(state: GameState, ids: string[], day: string, today: string, hour: number, r: Rules): string | null {
+  if (!canCommit(state.days, day, today, hour, r)) return day <= today ? 'Commitment is closed for this day.' : 'Too early: commit from the day before.'
   if (ids.length === 0) return 'Pick at least one quest.'
   const picked = ids.map((id) => state.tasks.find((t) => t.id === id))
   if (picked.some((t) => !t || !isLeaf(state.tasks, t) || !t.size)) return 'Only open, sized tasks without subtasks can be committed.'
@@ -73,8 +103,52 @@ export function commitError(state: GameState, ids: string[], today: string, hour
   return null
 }
 
-export function commit(ids: string[], today: string): Effects {
-  return { taskPatches: [], xp: [], day: { day: today, status: 'committed', task_ids: ids } }
+export function commit(ids: string[], day: string): Effects {
+  return { taskPatches: [], xp: [], day: { day, status: 'committed', task_ids: ids } }
+}
+
+// ---------- Planning ----------
+
+/** Tasks of a day row that still exist (open ones only for drafts). */
+export function dayTasks(day: Day | undefined, tasks: Task[]): Task[] {
+  if (!day) return []
+  const ts = day.task_ids.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t)
+  return day.status === 'planned' ? ts.filter((t) => isLeaf(tasks, t)) : ts
+}
+
+
+/** Day each open task is planned/committed for (today or later). Committed wins. */
+export function planIndex(days: Day[], today: string): Map<string, Day> {
+  const m = new Map<string, Day>()
+  const rank = (d: Day) => (d.status === 'planned' ? 0 : 1)
+  for (const d of days) {
+    if (d.day < today || (d.status !== 'planned' && d.status !== 'committed')) continue
+    for (const id of d.task_ids) {
+      const cur = m.get(id)
+      if (!cur || rank(d) > rank(cur)) m.set(id, d)
+    }
+  }
+  return m
+}
+
+/**
+ * Plan `ids` for `day` (null = unplan). Removes them from other editable plans.
+ * Locked (committed/sealed) days are never touched. Returns the changed days.
+ */
+export function planTasks(days: Day[], ids: string[], day: string | null, today: string): Day[] {
+  const changed: Day[] = []
+  for (const d of days) {
+    if (d.status !== 'planned' || d.day < today || d.day === day) continue
+    const left = d.task_ids.filter((x) => !ids.includes(x))
+    if (left.length !== d.task_ids.length) changed.push({ ...d, task_ids: left })
+  }
+  if (day) {
+    const d = days.find((x) => x.day === day)
+    if (d && d.status !== 'planned' && d.status !== 'skipped') return changed // locked
+    const base = d?.status === 'planned' ? d.task_ids : []
+    changed.push({ day, status: 'planned', task_ids: [...base, ...ids.filter((x) => !base.includes(x))] })
+  }
+  return changed
 }
 
 export function skip(today: string): Effects {
