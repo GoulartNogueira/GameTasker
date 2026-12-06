@@ -11,7 +11,8 @@ export interface Task {
   done_day: string | null
 }
 
-export type DayStatus = 'committed' | 'skipped' | 'sealed' | 'broken'
+/** planned = editable draft; committed = locked promise. */
+export type DayStatus = 'planned' | 'committed' | 'skipped' | 'sealed' | 'broken'
 
 export interface Day {
   day: string

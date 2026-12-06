@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import * as api from '@/lib/api'
 import * as game from '@/game/logic'
 import { getRules, type Size } from '@/game/rules'
-import { localTime } from '@/game/time'
+import { addDays, localTime } from '@/game/time'
 import type { Effects, GameState, Task } from '@/game/types'
 
 const HISTORY_DAYS = 14
@@ -86,7 +86,7 @@ export function useGame() {
     run((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }), () => api.updateTask(id, patch))
 
   const actions = {
-    addTask(title: string, size: Size, parentId: string | null) {
+    addTask(title: string, size: Size, parentId: string | null): string {
       const s = stateRef.current!
       const t: Task = {
         id: crypto.randomUUID(),
@@ -98,6 +98,7 @@ export function useGame() {
         done_day: null,
       }
       run((s) => ({ ...s, tasks: [...s.tasks, t] }), () => api.insertTask(t))
+      return t.id
     },
     rename: (id: string, title: string) => patchTask(id, { title }),
     setSize: (id: string, size: Size) => patchTask(id, { size }),
@@ -125,11 +126,28 @@ export function useGame() {
       run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTask(id))
     },
     complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules)),
-    commit(ids: string[]) {
-      const err = game.commitError(stateRef.current!, ids, today, hour, rules)
+    /** Commit `day`'s open planned tasks. */
+    commit(day: string) {
+      const s = stateRef.current!
+      const ids = (s.days.find((d) => d.day === day)?.task_ids ?? []).filter((id) => s.tasks.some((t) => t.id === id && game.isLeaf(s.tasks, t)))
+      const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
-      applyFx(game.commit(ids, today))
+      applyFx(game.commit(ids, day))
       toast('🔒 Committed! Done tasks earn ×' + rules.commitMultiplier)
+    },
+    /** Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null. */
+    plan(ids: string[], day: string | null) {
+      const s = stateRef.current!
+      const leafIds = ids.flatMap((id) => {
+        const t = s.tasks.find((x) => x.id === id)
+        return t ? game.openLeaves(s.tasks, t).map((l) => l.id) : []
+      })
+      const changed = game.planTasks(s.days, leafIds, day, today)
+      if (day && !changed.some((d) => d.day === day)) return toast.error('That day is locked.')
+      run(
+        (s) => ({ ...s, days: [...s.days.filter((d) => !changed.some((c) => c.day === d.day)), ...changed] }),
+        () => api.upsertDays(changed),
+      )
     },
     skip: () => applyFx(game.skip(today)),
     review(doneIds: string[]) {
@@ -139,7 +157,7 @@ export function useGame() {
     },
   }
 
-  return { state, today, hour, rules, actions }
+  return { state, today, tomorrow: addDays(today, 1), hour, rules, actions }
 }
 
 export type Game = ReturnType<typeof useGame>

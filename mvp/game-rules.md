@@ -4,6 +4,7 @@ All numbers are **rule parameters**: constants in `src/game/rules.ts`, always re
 
 ## Tasks
 - Infinite subtask nesting. Only **leaf** tasks (no open children) have a size, can be committed and earn task XP.
+- A parent's size is the **sum of points** of its open leaves.
 - Parent auto-completes when all children are done → **quest bonus +20 XP** ❓ (cascades up).
 - Priority = manual order among siblings (top = most important). New tasks go to the bottom.
 - Committed tasks can't be deleted or split while committed.
@@ -21,7 +22,7 @@ Day boundaries: America/Sao_Paulo.
 ```mermaid
 stateDiagram-v2
     [*] --> Review: previous day has unresolved commitments
-    [*] --> Planning: nothing to review (before cutoff)
+    [*] --> Planning: nothing to review (before cutoff, or committed the day before)
     [*] --> Free: nothing to review (after cutoff)
     Review --> Planning
     Planning --> Committed: Commit (before cutoff)
@@ -30,11 +31,17 @@ stateDiagram-v2
     Committed --> Broken: resolved in Review with any not done
 ```
 
+## Planning
+- Any task can be planned for any day (today or later) and re-planned freely. Planning a parent plans all its open leaves.
+- A task is planned for at most one day. Splitting a planned leaf passes the plan to the new subtask.
+- A plan becomes a **commitment** only when the user commits it (within the commit window). Committed days are locked.
+- Main page: Today · Tomorrow · Later (collapsed) · Not planned. Plan page: calendar with points per day.
+
 ## Commitment
 | Parameter | MVP value |
 |---|---|
 | capacity (max points/day) | 10 ❓ |
-| cutoff to commit | 10:00 local ❓ |
+| commit window | from any time the day before, until 12:00 local on the day ❓ |
 | commit multiplier | ×2 |
 | seal bonus | +20 XP |
 | streak multiplier | `1 + 0.1 × streak`, max 2.0 |

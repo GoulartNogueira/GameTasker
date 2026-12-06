@@ -38,6 +38,10 @@ export async function deleteTask(id: string) {
   check(await supabase.from('tasks').delete().eq('id', id))
 }
 
+export async function upsertDays(days: Day[]) {
+  if (days.length) check(await supabase.from('days').upsert(days))
+}
+
 export async function persistEffects(fx: Effects) {
   const merged = new Map<string, Partial<Task>>()
   for (const p of fx.taskPatches) merged.set(p.id, { ...merged.get(p.id), ...p.patch })

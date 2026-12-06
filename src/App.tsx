@@ -1,27 +1,79 @@
 import type { Session } from '@supabase/supabase-js'
-import { LogOut } from 'lucide-react'
+import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Plan } from '@/components/Plan'
+import { TaskSheet } from '@/components/TaskSheet'
+import type { TreeCtx } from '@/components/TaskTree'
 import { Header } from '@/components/Header'
 import { Login } from '@/components/Login'
 import { Review } from '@/components/Review'
 import { Today } from '@/components/Today'
 import { Toaster } from '@/components/ui/sonner'
-import { dayToReview } from '@/game/logic'
+import { dayToReview, planIndex } from '@/game/logic'
 import { useGame } from '@/hooks/useGame'
 import { supabase } from '@/lib/supabase'
+import { cn } from '@/lib/utils'
+
+/** Tiny hash router so the Android back button works: #plan or #plan/2026-12-24. */
+function useHash() {
+  const [hash, setHash] = useState(() => location.hash.slice(1))
+  useEffect(() => {
+    const on = () => setHash(location.hash.slice(1))
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const go = (h: string) => (location.hash = h)
+  const replace = (h: string) => {
+    history.replaceState(null, '', '#' + h)
+    setHash(h)
+  }
+  return [hash, go, replace] as const
+}
 
 function Game() {
   const game = useGame()
-  const { state } = game
+  const { state, today } = game
+  const [hash, go, replace] = useHash()
+  const [openId, setOpenId] = useState<string | null>(null)
   if (!state) return <p className="p-8 text-center text-muted-foreground">Loading…</p>
-  const review = dayToReview(state.days, game.today)
+  const review = dayToReview(state.days, today)
+  const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, plans: planIndex(state.days, today), openTask: setOpenId, actions: game.actions }
+  const [page, param] = hash.split('/')
+  const planDay = /^\d{4}-\d{2}-\d{2}$/.test(param ?? '') && param >= today ? param : today
+  const tabs = [
+    { id: '', label: 'Quests', icon: ListTodo },
+    { id: 'plan', label: 'Plan', icon: CalendarDays },
+  ]
   return (
     <>
       <Header xp={state.xp} streak={state.streak} rules={game.rules} />
-      {review ? <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} /> : <Today game={game} state={state} />}
-      <button className="mx-auto mb-4 flex items-center gap-1 text-xs text-muted-foreground" onClick={() => supabase.auth.signOut()}>
+      {review ? (
+        <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} />
+      ) : page === 'plan' ? (
+        <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} />
+      ) : (
+        <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} />
+      )}
+      <button className="mx-auto mb-20 flex items-center gap-1 text-xs text-muted-foreground" onClick={() => supabase.auth.signOut()}>
         <LogOut className="size-3" /> Sign out
       </button>
+      {!review && (
+        <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+          <div className="mx-auto flex max-w-md">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                className={cn('flex flex-1 flex-col items-center gap-0.5 py-2 text-xs', (page || '') === t.id ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+                onClick={() => go(t.id)}
+              >
+                <t.icon className="size-5" />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+      <TaskSheet id={openId} ctx={ctx} onClose={() => setOpenId(null)} />
     </>
   )
 }

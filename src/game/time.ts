@@ -21,3 +21,10 @@ export function localTime(now: Date, timeZone: string): { day: string; hour: num
   const p = Object.fromEntries(fmt(timeZone).formatToParts(now).map((x) => [x.type, x.value]))
   return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }
 }
+
+/** YYYY-MM-DD shifted by n calendar days. */
+export function addDays(day: string, n: number): string {
+  const d = new Date(day + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
