@@ -1,7 +1,7 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
 import type { Rules } from './rules'
 import { addDays } from './time'
-import type { Day, Effects, GameState, PlanEntry, Task } from './types'
+import type { Day, DayStats, Effects, GameState, PlanEntry, Task } from './types'
 
 // ---------- XP, streak, level ----------
 
@@ -172,6 +172,43 @@ export function planTasks(days: Day[], ids: string[], day: string | null, today:
 /** Skip today's commitment; the plan stays (as side quests). */
 export function skip(today: string, current?: Day): Effects {
   return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: current?.task_ids ?? [], committed_ids: [] } }
+}
+
+// ---------- History ----------
+
+/**
+ * Per-day points. Done = sized leaves finished that day (an auto-completed parent is
+ * skipped: the child that completed it is done the same day, so it is always in `tasks`).
+ * Deleted tasks still count: the past happened.
+ */
+export function dayStats(days: Day[], tasks: Task[], r: Rules): Map<string, DayStats> {
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const parents = new Set(tasks.map((t) => t.parent_id))
+  const pts = (t?: Task) => (t?.size ? r.sizes[t.size].points : 0)
+  const m = new Map<string, DayStats>()
+  const get = (day: string) => {
+    let s = m.get(day)
+    if (!s) m.set(day, (s = { committed: 0, committedDone: 0, done: 0, status: null }))
+    return s
+  }
+  for (const t of tasks) if (t.done_day && !parents.has(t.id)) get(t.done_day).done += pts(t)
+  for (const d of days) {
+    const s = get(d.day)
+    s.status = d.status
+    for (const id of d.committed_ids) {
+      const t = byId.get(id)
+      s.committed += pts(t)
+      if (t?.done_day && t.done_day <= d.day) s.committedDone += pts(t)
+    }
+  }
+  return m
+}
+
+/** GitHub-style intensity 0-4 of done points relative to daily capacity. */
+export function heatLevel(done: number, r: Rules): 0 | 1 | 2 | 3 | 4 {
+  if (done <= 0) return 0
+  const f = done / r.capacity
+  return f < 0.25 ? 1 : f < 0.5 ? 2 : f < 1 ? 3 : 4
 }
 
 // ---------- Completion ----------

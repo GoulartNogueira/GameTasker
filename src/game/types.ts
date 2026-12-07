@@ -11,6 +11,8 @@ export interface Task {
   done_day: string | null
   /** Free-form details; the title stays short. */
   notes: string | null
+  /** Soft delete: hidden from planning, kept for history. */
+  deleted_at: string | null
 }
 
 /** planned = no commitment yet; committed = commitment locked; skipped = no commitment that day. */
@@ -38,6 +40,15 @@ export interface XpEvent {
   amount: number
   reason: XpReason
   task_id: string | null
+}
+
+/** Points of a past (or current) day. Committed = locked promise; done = all sized leaves finished that day. */
+export interface DayStats {
+  committed: number
+  /** Committed points finished by the end of that day. */
+  committedDone: number
+  done: number
+  status: DayStatus | null
 }
 
 export interface GameState {

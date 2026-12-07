@@ -97,6 +97,7 @@ export function useGame() {
         done_at: null,
         done_day: null,
         notes: null,
+        deleted_at: null,
       }
       run((s) => ({ ...s, tasks: [...s.tasks, t] }), () => api.insertTask(t))
       return t.id
@@ -119,13 +120,13 @@ export function useGame() {
       patchTask(id, { position })
     },
     remove(id: string) {
-      // Collect the subtree (the DB cascades the same way).
+      // Soft-delete the loaded subtree; history keeps it.
       const drop = new Set([id])
       for (let size = 0; size !== drop.size; ) {
         size = drop.size
         for (const t of stateRef.current!.tasks) if (t.parent_id && drop.has(t.parent_id)) drop.add(t.id)
       }
-      run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTask(id))
+      run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTasks([...drop], new Date().toISOString()))
     },
     complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules)),
     /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */

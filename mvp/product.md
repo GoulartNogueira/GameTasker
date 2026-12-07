@@ -15,6 +15,7 @@ Gamified webapp for tasks. Single user (owner has ADHD).
 
 ## MVP
 In: tasks with infinite subtasks, manual priority (ordering), morning commitment, review of yesterday, XP/levels/streak.
+History: nothing is ever lost. Deleting a task is a soft delete; the Plan calendar shows past days as a green heatmap of done points with committed kept/total (e.g. 4/7), and a read-only log per day.
 Out: projects/tags, AI, Telegram, Habitica, story, habit tracking, dashboards, recurring tasks, notifications, upgrades/classes.
 
 ## Roadmap
