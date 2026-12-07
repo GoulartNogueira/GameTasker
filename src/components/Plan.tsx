@@ -1,12 +1,12 @@
 import { ChevronLeft, ChevronRight, Lock, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { ancestry, canCommit, dayTasks, isLeaf, isOpen, openLeaves, points } from '@/game/logic'
+import { ancestry, canCommit, dayOptional, dayTasks, isLeaf, isOpen, openLeaves, points } from '@/game/logic'
 import { addDays } from '@/game/time'
-import type { GameState } from '@/game/types'
+import type { GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { SizeBadge, type TreeCtx } from './TaskTree'
+import { Breadcrumb, SizeBadge, type TreeCtx } from './TaskTree'
 
 const WEEKS = 5
 
@@ -21,7 +21,33 @@ export function Plan({ game, state, ctx, day, setDay }: { game: Game; state: Gam
   const [start, setStart] = useState(() => weekStart(day < today ? today : day))
   const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(start, i))
   const row = state.days.find((d) => d.day === day)
-  const editable = day >= today && (!row || row.status === 'planned' || (row.status === 'skipped' && day > today))
+  // Draft: tasks can still become a commitment. Otherwise (committed/skipped) additions are optional.
+  const editable = day >= today && (!row || row.status === 'planned')
+  const canAdd = day >= today
+  const ts = dayTasks(row, state.tasks)
+  const opt = dayOptional(row, state.tasks)
+
+  const line = (t: Task, optional: boolean) => (
+    <div key={t.id} className="flex min-h-10 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <Breadcrumb task={t} ctx={ctx} />
+        <button className={cn('block w-full truncate text-left', !isOpen(t) && 'text-muted-foreground line-through')} onClick={() => ctx.openTask(t.id)}>
+          {t.title}
+        </button>
+      </div>
+      <SizeBadge task={t} tasks={state.tasks} rules={rules} />
+      {editable && isOpen(t) && (
+        <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => actions.plan([t.id], day, !optional)}>
+          {optional ? 'Commit it' : 'Optional'}
+        </Button>
+      )}
+      {(editable || optional) && isOpen(t) && (
+        <Button size="icon-sm" variant="ghost" aria-label="Unplan" onClick={() => actions.plan([t.id], null)}>
+          <X />
+        </Button>
+      )}
+    </div>
+  )
 
   // Unplanned work, grouped by root quest.
   const roots = state.tasks.filter((t) => t.parent_id === null && isOpen(t)).sort((a, b) => a.position - b.position)
@@ -85,24 +111,17 @@ export function Plan({ game, state, ctx, day, setDay }: { game: Game; state: Gam
               {points(dayTasks(row, state.tasks).filter(isOpen), rules)}/{rules.capacity} pt
             </span>
           </h2>
-          {dayTasks(row, state.tasks).map((t) => (
-            <div key={t.id} className="flex min-h-10 items-center gap-2">
-              <button className="min-w-0 flex-1 text-left" onClick={() => ctx.openTask(t.id)}>
-                <span className="block truncate text-[0.7rem] text-muted-foreground">{ancestry(state.tasks, t).join(' › ')}</span>
-                <span className={cn('block truncate', !isOpen(t) && 'text-muted-foreground line-through')}>{t.title}</span>
-              </button>
-              <SizeBadge task={t} tasks={state.tasks} rules={rules} />
-              {editable && (
-                <Button size="icon-sm" variant="ghost" aria-label="Unplan" onClick={() => actions.plan([t.id], null)}>
-                  <X />
-                </Button>
-              )}
-            </div>
-          ))}
-          {dayTasks(row, state.tasks).length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
-          {editable && dayTasks(row, state.tasks).length > 0 &&
+          {ts.map((t) => line(t, false))}
+          {opt.length > 0 && (
+            <>
+              <h3 className="mt-2 text-xs font-semibold text-muted-foreground">Optional · no pressure</h3>
+              {opt.map((t) => line(t, true))}
+            </>
+          )}
+          {ts.length + opt.length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
+          {editable && ts.length > 0 &&
             (canCommit(state.days, day, today, game.hour, rules) ? (
-              <Button className="mt-2 w-full" disabled={points(dayTasks(row, state.tasks), rules) > rules.capacity} onClick={() => actions.commit(day)}>
+              <Button className="mt-2 w-full" disabled={points(ts, rules) > rules.capacity} onClick={() => actions.commit(day)}>
                 🔒 Commit {dayLabel(day, today).toLowerCase()}
               </Button>
             ) : (
@@ -112,9 +131,12 @@ export function Plan({ game, state, ctx, day, setDay }: { game: Game; state: Gam
             ))}
         </section>
 
-      {editable && (
+      {canAdd && (
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Add to {dayLabel(day, today).toLowerCase()}</h3>
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Add to {dayLabel(day, today).toLowerCase()}
+            {!editable && ' (optional)'}
+          </h3>
           {groups.length === 0 && <p className="text-sm text-muted-foreground">Everything is planned. 🎉</p>}
           {groups.map(({ root, leaves }) => (
             <div key={root.id} className="rounded-lg border px-2">

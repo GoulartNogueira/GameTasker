@@ -2,11 +2,11 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, Lock, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ancestry, children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
+import { children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
 import { addDays } from '@/game/time'
 import type { Task } from '@/game/types'
 import { cn, dayLabel } from '@/lib/utils'
-import { AddTask, SizePicker, TaskRow, type TreeCtx } from './TaskTree'
+import { AddTask, Breadcrumb, SizePicker, TaskRow, type TreeCtx } from './TaskTree'
 
 /** Bottom sheet with everything about one task: title, size, plan, subtasks, delete. */
 export function TaskSheet({ id, ctx, onClose }: { id: string | null; ctx: TreeCtx; onClose: () => void }) {
@@ -24,7 +24,7 @@ export function TaskSheet({ id, ctx, onClose }: { id: string | null; ctx: TreeCt
 }
 
 function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () => void }) {
-  const { tasks, actions, rules, today, plans } = ctx
+  const { tasks, days, actions, rules, today, plans } = ctx
   const leaf = isLeaf(tasks, task)
   const open = isOpen(task)
   const leaves = openLeaves(tasks, task)
@@ -34,8 +34,12 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
   const current = plannedDays.size === 1 ? [...plannedDays][0] : undefined // undefined = mixed
   const parent = tasks.find((t) => t.id === task.parent_id)
   const subs = children(tasks, task.id).filter(isOpen)
+  const optional = leaves.length > 0 && leaves.every((l) => plans.get(l.id)?.status === 'optional')
+  const dayRow = current ? days.find((d) => d.day === current) : undefined
+  // Only a draft day can hold committable tasks; on a committed/skipped day everything is optional.
+  const draftDay = !!current && (!dayRow || dayRow.status === 'planned')
 
-  const choose = (day: string | null) => actions.plan([task.id], day)
+  const choose = (day: string | null) => actions.plan([task.id], day, optional)
   const chips: [string, string | null][] = [
     ['Today', today],
     ['Tomorrow', addDays(today, 1)],
@@ -46,10 +50,12 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-1">
         {parent ? (
-          <button className="flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground" onClick={() => ctx.openTask(parent.id)}>
-            <ChevronLeft className="size-3.5 shrink-0" />
-            <span className="truncate">{ancestry(tasks, task).join(' › ')}</span>
-          </button>
+          <>
+            <button className="shrink-0 p-1 text-muted-foreground" onClick={() => ctx.openTask(parent.id)} aria-label="Open parent">
+              <ChevronLeft className="size-4" />
+            </button>
+            <Breadcrumb task={task} ctx={ctx} className="text-xs" />
+          </>
         ) : (
           <span className="text-xs text-muted-foreground">Quest</span>
         )}
@@ -68,6 +74,17 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </Dialog.Title>
+
+      <textarea
+        key={task.notes ?? ''}
+        defaultValue={task.notes ?? ''}
+        placeholder="Notes, details, links…"
+        aria-label="Notes"
+        maxLength={10000}
+        rows={2}
+        className="field-sizing-content max-h-60 min-h-16 w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        onBlur={(e) => e.target.value.trim() !== (task.notes ?? '') && actions.setNotes(task.id, e.target.value)}
+      />
 
       {open && (
         <Field label="Size">
@@ -117,6 +134,16 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
             </div>
           )}
           {current === undefined && !locked && <p className="mt-1 text-xs text-muted-foreground">Subtasks are spread across several days.</p>}
+          {current && !locked && (
+            draftDay ? (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4" checked={optional} onChange={() => actions.plan([task.id], current, !optional)} />
+                Optional <span className="text-xs text-muted-foreground">· not committed, no harm if skipped</span>
+              </label>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">Optional · {dayLabel(current, today).toLowerCase()} is already committed.</p>
+            )
+          )}
         </Field>
       )}
 
@@ -138,7 +165,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
               onAdd={(title, size) => {
                 const id = actions.addTask(title, size, task.id)
                 // A planned leaf that gets split hands its plan to the new subtask.
-                if (plan?.status === 'planned') actions.plan([id], plan.day)
+                if (plan && plan.status !== 'committed') actions.plan([id], plan.day, plan.status === 'optional')
               }}
             />
           )}

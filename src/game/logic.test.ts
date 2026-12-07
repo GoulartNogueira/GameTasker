@@ -4,6 +4,7 @@ import { localTime } from './time'
 import type { Day, GameState, Task } from './types'
 import {
   applyEffects,
+  commit,
   commitError,
   completeTask,
   dayToReview,
@@ -25,6 +26,7 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   position: 0,
   done_at: null,
   done_day: null,
+  notes: null,
   ...extra,
 })
 const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, streak })
@@ -168,13 +170,41 @@ describe('planning', () => {
     ]
     const ch = planTasks(days, ['a'], '2026-12-08', T)
     expect(ch).toEqual([
-      { day: '2026-12-04', status: 'planned', task_ids: ['b'] },
-      { day: '2026-12-08', status: 'planned', task_ids: ['a'] },
+      { day: '2026-12-04', status: 'planned', task_ids: ['b'], optional_ids: [] },
+      { day: '2026-12-08', status: 'planned', task_ids: ['a'], optional_ids: [] },
     ])
-    expect(planTasks(days, ['a'], T, T)).toEqual([{ day: '2026-12-04', status: 'planned', task_ids: ['b'] }])
-    expect(planTasks(days, ['b'], null, T)).toEqual([{ day: '2026-12-04', status: 'planned', task_ids: ['a'] }])
+    expect(planTasks(days, ['b'], null, T)).toEqual([{ day: '2026-12-04', status: 'planned', task_ids: ['a'], optional_ids: [] }])
+    expect(planTasks(days, ['c'], '2026-12-04', T)).toEqual([]) // committed never moves
     expect(planIndex(days, T).get('c')?.status).toBe('committed')
     expect(planIndex(days, '2026-12-05').size).toBe(0)
+  })
+  it('adds to a committed day as optional, without touching the commitment', () => {
+    const days: Day[] = [
+      { day: '2026-12-04', status: 'planned', task_ids: ['a', 'b'] },
+      { day: T, status: 'committed', task_ids: ['c'] },
+    ]
+    const ch = planTasks(days, ['a'], T, T)
+    expect(ch).toEqual([
+      { day: '2026-12-04', status: 'planned', task_ids: ['b'], optional_ids: [] },
+      { day: T, status: 'committed', task_ids: ['c'], optional_ids: ['a'] },
+    ])
+    const next = [ch[0], ch[1]]
+    expect(planIndex(next, T).get('a')).toEqual({ day: T, status: 'optional' })
+    // Unplanning an optional task from a committed day works.
+    expect(planTasks(next, ['a'], null, T)).toEqual([{ day: T, status: 'committed', task_ids: ['c'], optional_ids: [] }])
+  })
+  it('toggles a draft task between committable and optional; commit keeps optional ones out', () => {
+    const days: Day[] = [{ day: T, status: 'planned', task_ids: ['a', 'b'] }]
+    const [d] = planTasks(days, ['b'], T, T, true)
+    expect(d).toEqual({ day: T, status: 'planned', task_ids: ['a'], optional_ids: ['b'] })
+    expect(planTasks([d], ['b'], T, T)[0]).toEqual({ day: T, status: 'planned', task_ids: ['a', 'b'], optional_ids: [] })
+    const ts = [task('a'), task('b')]
+    const s = applyEffects(state(ts, [d]), commit(d.task_ids, T, d.optional_ids))
+    // Completing the optional task earns base XP and doesn't seal; the committed one seals.
+    const fx = completeTask(s, 'b', T, now, r)
+    expect(fx.xp[0].amount).toBe(r.sizes.S.xp)
+    expect(fx.day).toBeUndefined()
+    expect(completeTask(s, 'a', T, now, r).day?.status).toBe('sealed')
   })
   it('parent points = sum of open leaves', () => {
     const ts = [task('p', { size: 'L' }), task('a', { parent_id: 'p', size: 'M' }), task('b', { parent_id: 'p' }), task('c', { parent_id: 'p', done_at: 'x' })]

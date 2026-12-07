@@ -1,6 +1,7 @@
-import { CalendarPlus, Lock } from 'lucide-react'
+import { CalendarPlus, Lock, Plus } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { ancestry, canCommit, dayTasks, isOpen, phase as getPhase, points } from '@/game/logic'
+import { canCommit, dayOptional, dayTasks, isOpen, phase as getPhase, points } from '@/game/logic'
 import type { GameState } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
@@ -10,6 +11,8 @@ export function DayCard({ day, game, state, ctx, onPlan }: { day: string; game: 
   const { today, hour, rules, actions } = game
   const row = state.days.find((d) => d.day === day)
   const ts = dayTasks(row, state.tasks)
+  const opt = dayOptional(row, state.tasks)
+  const [adding, setAdding] = useState(false)
   const isToday = day === today
   const status = isToday ? getPhase(state.days, today, hour, rules) : row?.status ?? 'none'
   const locked = row?.status === 'committed' || row?.status === 'sealed'
@@ -37,9 +40,40 @@ export function DayCard({ day, game, state, ctx, onPlan }: { day: string; game: 
       {ts.length > 0 && (
         <div className="flex flex-col">
           {ts.map((t) => (
-            <TaskRow key={t.id} task={t} ctx={ctx} path={ancestry(state.tasks, t).join(' › ') || undefined} hidePlan />
+            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
           ))}
         </div>
+      )}
+
+      {opt.length > 0 && (
+        <div className="mt-1 flex flex-col">
+          <h3 className="text-xs font-semibold text-muted-foreground">Optional · no pressure</h3>
+          {opt.map((t) => (
+            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
+          ))}
+        </div>
+      )}
+
+      {adding ? (
+        <div className="mt-2">
+          <AddTask
+            rules={rules}
+            autoFocus
+            placeholder={locked ? 'Optional quest…' : `Quest for ${dayLabel(day, today).toLowerCase()}…`}
+            onAdd={(title, size) => actions.plan([actions.addTask(title, size, null)], day)}
+          />
+        </div>
+      ) : (
+        locked && (
+          <div className="mt-1 flex gap-2">
+            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setAdding(true)}>
+              <Plus /> Add optional
+            </Button>
+            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => onPlan(day)}>
+              <CalendarPlus /> Pick existing
+            </Button>
+          </div>
+        )
       )}
 
       {row?.status === 'committed' && <p className="mt-1 text-xs text-muted-foreground">×{rules.commitMultiplier} XP each · finish all for +{rules.sealBonus} and 🔥+1</p>}
@@ -47,12 +81,24 @@ export function DayCard({ day, game, state, ctx, onPlan }: { day: string; game: 
       {!locked && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {isToday && status === 'free' ? (
-            <p className="text-sm text-muted-foreground">{row?.status === 'skipped' ? 'Skipped' : `Commit window closed at ${rules.commitCutoffHour}:00`} — free day, everything is a side quest.</p>
+            <>
+              <p className="flex-1 text-sm text-muted-foreground">{row?.status === 'skipped' ? 'Skipped' : `Commit window closed at ${rules.commitCutoffHour}:00`} — free day, everything is a side quest.</p>
+              {!adding && (
+                <Button size="icon-sm" variant="ghost" aria-label="New quest for today" onClick={() => setAdding(true)}>
+                  <Plus />
+                </Button>
+              )}
+            </>
           ) : (
             <>
               <Button size="sm" variant={ts.length ? 'outline' : 'default'} onClick={() => onPlan(day)}>
                 <CalendarPlus /> {ts.length ? 'Edit plan' : `Plan ${dayLabel(day, today).toLowerCase()}`}
               </Button>
+              {!adding && (
+                <Button size="icon-sm" variant="ghost" aria-label="New quest for this day" onClick={() => setAdding(true)}>
+                  <Plus />
+                </Button>
+              )}
               {ts.length > 0 &&
                 (committable ? (
                   <Button size="sm" className="ml-auto" disabled={over} onClick={() => actions.commit(day)}>
@@ -82,9 +128,11 @@ export function DayCard({ day, game, state, ctx, onPlan }: { day: string; game: 
 export function Today({ game, state, ctx, onPlan }: { game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void }) {
   const { today, tomorrow, actions, rules } = game
   const later = state.days
-    .filter((d) => d.day > tomorrow && dayTasks(d, state.tasks).length > 0)
+    .filter((d) => d.day > tomorrow && dayTasks(d, state.tasks).length + dayOptional(d, state.tasks).length > 0)
     .sort((a, b) => a.day.localeCompare(b.day))
-  const doneToday = state.tasks.filter((t) => t.done_day === today && !state.days.some((d) => d.day === today && d.task_ids.includes(t.id)))
+  const todayRow = state.days.find((d) => d.day === today)
+  const shown = new Set([...(todayRow?.task_ids ?? []), ...(todayRow?.optional_ids ?? [])])
+  const doneToday = state.tasks.filter((t) => t.done_day === today && !shown.has(t.id))
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
@@ -94,15 +142,15 @@ export function Today({ game, state, ctx, onPlan }: { game: Game; state: GameSta
       {later.length > 0 && (
         <details className="rounded-xl border p-3">
           <summary className="cursor-pointer font-semibold">
-            Later <span className="text-sm font-normal text-muted-foreground">({later.reduce((n, d) => n + dayTasks(d, state.tasks).length, 0)})</span>
+            Later <span className="text-sm font-normal text-muted-foreground">({later.reduce((n, d) => n + dayTasks(d, state.tasks).length + dayOptional(d, state.tasks).length, 0)})</span>
           </summary>
           {later.map((d) => (
             <div key={d.day} className="mt-2">
               <button className="text-xs font-semibold text-muted-foreground" onClick={() => onPlan(d.day)}>
                 {dayLabel(d.day, today)} {d.status === 'committed' && '🔒'}
               </button>
-              {dayTasks(d, state.tasks).map((t) => (
-                <TaskRow key={t.id} task={t} ctx={ctx} path={ancestry(state.tasks, t).join(' › ') || undefined} hidePlan />
+              {[...dayTasks(d, state.tasks), ...dayOptional(d, state.tasks)].map((t) => (
+                <TaskRow key={t.id} task={t} ctx={ctx} showPath />
               ))}
             </div>
           ))}

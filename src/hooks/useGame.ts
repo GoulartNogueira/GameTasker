@@ -96,12 +96,14 @@ export function useGame() {
         position: game.edgePosition(s.tasks, parentId, 'bottom'),
         done_at: null,
         done_day: null,
+        notes: null,
       }
       run((s) => ({ ...s, tasks: [...s.tasks, t] }), () => api.insertTask(t))
       return t.id
     },
     rename: (id: string, title: string) => patchTask(id, { title }),
     setSize: (id: string, size: Size) => patchTask(id, { size }),
+    setNotes: (id: string, notes: string) => patchTask(id, { notes: notes.trim() || null }),
     /** Move `id` to the slot of `overId` among its siblings. */
     reorder(id: string, overId: string) {
       const s = stateRef.current!
@@ -129,27 +131,32 @@ export function useGame() {
     /** Commit `day`'s open planned tasks. */
     commit(day: string) {
       const s = stateRef.current!
-      const ids = (s.days.find((d) => d.day === day)?.task_ids ?? []).filter((id) => s.tasks.some((t) => t.id === id && game.isLeaf(s.tasks, t)))
+      const row = s.days.find((d) => d.day === day)
+      const ids = (row?.task_ids ?? []).filter((id) => s.tasks.some((t) => t.id === id && game.isLeaf(s.tasks, t)))
       const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
-      applyFx(game.commit(ids, day))
+      applyFx(game.commit(ids, day, row?.optional_ids))
       toast('🔒 Committed! Done tasks earn ×' + rules.commitMultiplier)
     },
-    /** Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null. */
-    plan(ids: string[], day: string | null) {
+    /**
+     * Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null.
+     * `optional` tasks are never committed; on an already committed day every addition is optional.
+     */
+    plan(ids: string[], day: string | null, optional = false) {
       const s = stateRef.current!
       const leafIds = ids.flatMap((id) => {
         const t = s.tasks.find((x) => x.id === id)
         return t ? game.openLeaves(s.tasks, t).map((l) => l.id) : []
       })
-      const changed = game.planTasks(s.days, leafIds, day, today)
-      if (day && !changed.some((d) => d.day === day)) return toast.error('That day is locked.')
+      if (leafIds.length === 0) return
+      const changed = game.planTasks(s.days, leafIds, day, today, optional)
+      if (changed.length === 0) return toast.error("Committed tasks can't be moved.")
       run(
         (s) => ({ ...s, days: [...s.days.filter((d) => !changed.some((c) => c.day === d.day)), ...changed] }),
         () => api.upsertDays(changed),
       )
     },
-    skip: () => applyFx(game.skip(today)),
+    skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
     review(doneIds: string[]) {
       const s = stateRef.current!
       const d = game.dayToReview(s.days, today)

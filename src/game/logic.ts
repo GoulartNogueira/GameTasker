@@ -1,7 +1,7 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
 import type { Rules } from './rules'
 import { addDays } from './time'
-import type { Day, Effects, GameState, Task } from './types'
+import type { Day, Effects, GameState, PlanEntry, Task } from './types'
 
 // ---------- XP, streak, level ----------
 
@@ -54,11 +54,16 @@ export function openLeaves(tasks: Task[], t: Task): Task[] {
   return children(tasks, t.id).flatMap((c) => openLeaves(tasks, c))
 }
 
+/** Ancestors, root first. */
+export function ancestors(tasks: Task[], t: Task): Task[] {
+  const out: Task[] = []
+  for (let p = tasks.find((x) => x.id === t.parent_id); p; p = tasks.find((x) => x.id === p!.parent_id)) out.unshift(p)
+  return out
+}
+
 /** Titles of ancestors, root first. */
 export function ancestry(tasks: Task[], t: Task): string[] {
-  const out: string[] = []
-  for (let p = tasks.find((x) => x.id === t.parent_id); p; p = tasks.find((x) => x.id === p!.parent_id)) out.unshift(p.title)
-  return out
+  return ancestors(tasks, t).map((p) => p.title)
 }
 
 /** Position that puts a new/moved task at the top (or bottom) of its siblings. */
@@ -103,8 +108,9 @@ export function commitError(state: GameState, ids: string[], day: string, today:
   return null
 }
 
-export function commit(ids: string[], day: string): Effects {
-  return { taskPatches: [], xp: [], day: { day, status: 'committed', task_ids: ids } }
+/** Commit `ids`; optional tasks of the day stay optional. */
+export function commit(ids: string[], day: string, optionalIds: string[] = []): Effects {
+  return { taskPatches: [], xp: [], day: { day, status: 'committed', task_ids: ids, optional_ids: optionalIds } }
 }
 
 // ---------- Planning ----------
@@ -116,43 +122,64 @@ export function dayTasks(day: Day | undefined, tasks: Task[]): Task[] {
   return day.status === 'planned' ? ts.filter((t) => isLeaf(tasks, t)) : ts
 }
 
+/** Optional tasks of a day: open leaves plus those done on that day. */
+export function dayOptional(day: Day | undefined, tasks: Task[]): Task[] {
+  if (!day) return []
+  return (day.optional_ids ?? [])
+    .map((id) => tasks.find((t) => t.id === id))
+    .filter((t): t is Task => !!t && (isLeaf(tasks, t) || t.done_day === day.day))
+}
 
-/** Day each open task is planned/committed for (today or later). Committed wins. */
-export function planIndex(days: Day[], today: string): Map<string, Day> {
-  const m = new Map<string, Day>()
-  const rank = (d: Day) => (d.status === 'planned' ? 0 : 1)
+const isLocked = (d: Day) => d.status === 'committed' || d.status === 'sealed'
+
+/** Where each task is planned (today or later). Committed wins over planned, planned over optional. */
+export function planIndex(days: Day[], today: string): Map<string, PlanEntry> {
+  const m = new Map<string, PlanEntry>()
+  const rank = { optional: 0, planned: 1, committed: 2 }
+  const put = (id: string, e: PlanEntry) => {
+    const cur = m.get(id)
+    if (!cur || rank[e.status] > rank[cur.status]) m.set(id, e)
+  }
   for (const d of days) {
-    if (d.day < today || (d.status !== 'planned' && d.status !== 'committed')) continue
-    for (const id of d.task_ids) {
-      const cur = m.get(id)
-      if (!cur || rank(d) > rank(cur)) m.set(id, d)
-    }
+    if (d.day < today || d.status === 'broken') continue
+    if (d.status === 'planned' || isLocked(d)) for (const id of d.task_ids) put(id, { day: d.day, status: d.status === 'planned' ? 'planned' : 'committed' })
+    for (const id of d.optional_ids ?? []) put(id, { day: d.day, status: 'optional' })
   }
   return m
 }
 
 /**
- * Plan `ids` for `day` (null = unplan). Removes them from other editable plans.
- * Locked (committed/sealed) days are never touched. Returns the changed days.
+ * Plan `ids` for `day` (null = unplan). Removes them from every other editable list.
+ * Committed tasks never move. On a locked (committed/sealed/skipped) day, or when
+ * `optional` is set, tasks go to the day's optional list. Returns the changed days.
  */
-export function planTasks(days: Day[], ids: string[], day: string | null, today: string): Day[] {
+export function planTasks(days: Day[], ids: string[], day: string | null, today: string, optional = false): Day[] {
+  const committed = new Set(days.filter((d) => d.day >= today && isLocked(d)).flatMap((d) => d.task_ids))
+  ids = ids.filter((id) => !committed.has(id))
+  if (ids.length === 0) return []
+  const keep = (xs: string[]) => xs.filter((x) => !ids.includes(x))
   const changed: Day[] = []
   for (const d of days) {
-    if (d.status !== 'planned' || d.day < today || d.day === day) continue
-    const left = d.task_ids.filter((x) => !ids.includes(x))
-    if (left.length !== d.task_ids.length) changed.push({ ...d, task_ids: left })
+    if (d.day < today || d.day === day) continue
+    const task_ids = d.status === 'planned' ? keep(d.task_ids) : d.task_ids
+    const optional_ids = keep(d.optional_ids ?? [])
+    if (task_ids.length !== d.task_ids.length || optional_ids.length !== (d.optional_ids ?? []).length) changed.push({ ...d, task_ids, optional_ids })
   }
   if (day) {
     const d = days.find((x) => x.day === day)
-    if (d && d.status !== 'planned' && d.status !== 'skipped') return changed // locked
-    const base = d?.status === 'planned' ? d.task_ids : []
-    changed.push({ day, status: 'planned', task_ids: [...base, ...ids.filter((x) => !base.includes(x))] })
+    const draft = !d || d.status === 'planned'
+    const task_ids = draft ? keep(d?.task_ids ?? []) : d.task_ids
+    const optional_ids = keep(d?.optional_ids ?? [])
+    ;(optional || !draft ? optional_ids : task_ids).push(...ids)
+    changed.push({ day, status: d?.status ?? 'planned', task_ids, optional_ids })
   }
   return changed
 }
 
-export function skip(today: string): Effects {
-  return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: [] } }
+/** Skip today's commitment; anything planned becomes optional. */
+export function skip(today: string, current?: Day): Effects {
+  const optional_ids = [...(current?.task_ids ?? []), ...(current?.optional_ids ?? [])]
+  return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: [], optional_ids } }
 }
 
 // ---------- Completion ----------

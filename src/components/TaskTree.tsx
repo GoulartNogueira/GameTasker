@@ -1,14 +1,14 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronDown, ChevronRight, GripVertical, Lock, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronDown, ChevronRight, GripVertical, Lock, NotebookText, Plus } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
+import { ancestors, children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
 import type { Rules, Size } from '@/game/rules'
-import type { Day, Task } from '@/game/types'
+import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 
@@ -16,8 +16,9 @@ export interface TreeCtx {
   tasks: Task[]
   rules: Rules
   today: string
-  /** Day each task is planned/committed for. */
-  plans: Map<string, Day>
+  days: Day[]
+  /** Day each task is planned/committed/optional for. */
+  plans: Map<string, PlanEntry>
   /** Show only tasks that still have unplanned work. */
   unplannedOnly?: boolean
   openTask: (id: string) => void
@@ -78,12 +79,39 @@ export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; r
   )
 }
 
-export function PlanBadge({ day, today }: { day: Day | undefined; today: string }) {
-  if (!day) return null
+export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today: string }) {
+  if (!plan) return null
   return (
-    <span className={cn('flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium', day.status === 'committed' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200')}>
-      {day.status === 'committed' && <Lock className="size-3" />}
-      {dayLabel(day.day, today, true)}
+    <span
+      title={plan.status === 'optional' ? 'Optional' : undefined}
+      className={cn(
+        'flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium',
+        plan.status === 'committed' && 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+        plan.status === 'planned' && 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200',
+        plan.status === 'optional' && 'border border-dashed border-sky-400 text-sky-800 dark:text-sky-200',
+      )}
+    >
+      {plan.status === 'committed' && <Lock className="size-3" />}
+      {dayLabel(plan.day, today, true)}
+      {plan.status === 'optional' && '?'}
+    </span>
+  )
+}
+
+/** Clickable ancestor path: each segment opens that parent. */
+export function Breadcrumb({ task, ctx, className }: { task: Task; ctx: TreeCtx; className?: string }) {
+  const as = ancestors(ctx.tasks, task)
+  if (as.length === 0) return null
+  return (
+    <span className={cn('flex min-w-0 items-center text-[0.7rem] text-muted-foreground', className)}>
+      {as.map((a, i) => (
+        <Fragment key={a.id}>
+          {i > 0 && <span className="shrink-0 px-0.5">›</span>}
+          <button className="max-w-[12rem] min-w-0 truncate py-0.5 hover:underline" onClick={() => ctx.openTask(a.id)}>
+            {a.title}
+          </button>
+        </Fragment>
+      ))}
     </span>
   )
 }
@@ -152,19 +180,22 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
   )
 }
 
-/** One task line: [grip] checkbox|chevron · title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, path, hidePlan }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; path?: string; hidePlan?: boolean }) {
+/** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
+export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean }) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
       {toggle ?? <Checkbox className="size-5" checked={done} disabled={done || !leaf} onCheckedChange={() => ctx.actions.complete(task.id)} aria-label="Complete" />}
-      <button className="min-w-0 flex-1 px-1 text-left" onClick={() => ctx.openTask(task.id)}>
-        {path && <span className="block truncate text-[0.7rem] text-muted-foreground">{path}</span>}
-        <span className={cn('block truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
-      </button>
-      {leaf && !done && !hidePlan && <PlanBadge day={ctx.plans.get(task.id)} today={ctx.today} />}
+      <div className="min-w-0 flex-1 px-1">
+        {showPath && <Breadcrumb task={task} ctx={ctx} />}
+        <button className="flex w-full min-w-0 items-center gap-1 py-1 text-left" onClick={() => ctx.openTask(task.id)}>
+          <span className={cn('truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
+          {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
+        </button>
+      </div>
+      {leaf && !done && !hidePlan && <PlanBadge plan={ctx.plans.get(task.id)} today={ctx.today} />}
       <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
     </div>
   )

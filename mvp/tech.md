@@ -19,8 +19,8 @@
 ```mermaid
 erDiagram
   tasks ||--o{ tasks : parent_id
-  tasks { uuid id; uuid parent_id; text title; text size; float position; timestamptz done_at; date done_day }
-  days { date day; text status; uuid_array task_ids }
+  tasks { uuid id; uuid parent_id; text title; text notes; text size; float position; timestamptz done_at; date done_day }
+  days { date day; text status; uuid_array task_ids; uuid_array optional_ids }
   xp_events { date day; int amount; text reason; uuid task_id }
   profiles { int streak }
 ```
