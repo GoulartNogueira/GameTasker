@@ -2,7 +2,7 @@
 import type { Day, Effects, GameState, Task } from '@/game/types'
 import { supabase } from './supabase'
 
-const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes'
+const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes,project,tags,priority'
 const DAY_COLS = 'day,status,task_ids,committed_ids'
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {

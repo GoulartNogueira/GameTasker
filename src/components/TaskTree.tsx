@@ -1,16 +1,15 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronDown, ChevronRight, GripVertical, Lock, NotebookText, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, GripVertical, Lock, NotebookText } from 'lucide-react'
 import { Fragment, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { ancestors, children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
 import type { Rules, Size } from '@/game/rules'
 import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
+import { PRIORITY_BORDER } from './QuickAdd'
 
 export interface TreeCtx {
   tasks: Task[]
@@ -47,28 +46,6 @@ export function SizePicker({ value, onChange, rules }: { value: Size | null; onC
   )
 }
 
-export function AddTask({ onAdd, placeholder = 'New quest…', rules, autoFocus }: { onAdd: (title: string, size: Size) => void; placeholder?: string; rules: Rules; autoFocus?: boolean }) {
-  const [title, setTitle] = useState('')
-  const [size, setSize] = useState<Size>('M')
-  return (
-    <form
-      className="flex items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!title.trim()) return
-        onAdd(title.trim(), size)
-        setTitle('')
-      }}
-    >
-      <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} className="h-9 min-w-0 flex-1" enterKeyHint="done" />
-      <SizePicker value={size} onChange={setSize} rules={rules} />
-      <Button type="submit" size="icon-lg" aria-label="Add" disabled={!title.trim()}>
-        <Plus />
-      </Button>
-    </form>
-  )
-}
-
 /** Leaf: S/M/L. Parent: total points of its open subtasks. */
 export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; rules: Rules }) {
   if (isLeaf(tasks, task)) return task.size ? <span className="w-7 shrink-0 text-center text-xs font-semibold text-muted-foreground">{task.size}</span> : null
@@ -90,6 +67,16 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
     >
       {plan.committed && <Lock className="size-3" />}
       {dayLabel(plan.day, today, true)}
+    </span>
+  )
+}
+
+/** Quiet second line: #project @tags. Nothing when empty. */
+export function Meta({ task }: { task: Task }) {
+  if (!task.project && task.tags.length === 0) return null
+  return (
+    <span className="truncate text-[0.7rem] text-muted-foreground">
+      {[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}
     </span>
   )
 }
@@ -183,13 +170,24 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
-      {toggle ?? <Checkbox className="size-5" checked={done} disabled={done || !leaf} onCheckedChange={() => ctx.actions.complete(task.id)} aria-label="Complete" />}
+      {toggle ?? (
+        <Checkbox
+          className={cn('size-5 rounded-full', !done && task.priority < 4 && ['border-2', PRIORITY_BORDER[task.priority]])}
+          checked={done}
+          disabled={done || !leaf}
+          onCheckedChange={() => ctx.actions.complete(task.id)}
+          aria-label={task.priority < 4 ? `Complete (priority ${task.priority})` : 'Complete'}
+        />
+      )}
       <div className="min-w-0 flex-1 px-1">
         {showPath && <Breadcrumb task={task} ctx={ctx} />}
-        <button className="flex w-full min-w-0 items-center gap-1 py-1 text-left" onClick={() => ctx.openTask(task.id)}>
-          <span className={cn('truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
-          {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
-          {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
+        <button className="flex w-full min-w-0 flex-col py-1 text-left" onClick={() => ctx.openTask(task.id)}>
+          <span className="flex w-full min-w-0 items-center gap-1">
+            <span className={cn('truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
+            {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
+            {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
+          </span>
+          <Meta task={task} />
         </button>
       </div>
       {leaf && !done && !hidePlan && <PlanBadge plan={ctx.plans.get(task.id)} today={ctx.today} />}

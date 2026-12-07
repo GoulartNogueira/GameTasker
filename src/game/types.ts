@@ -1,3 +1,4 @@
+import type { Priority } from './capture'
 import type { Size } from './rules'
 
 export interface Task {
@@ -11,6 +12,10 @@ export interface Task {
   done_day: string | null
   /** Free-form details; the title stays short. */
   notes: string | null
+  project: string | null
+  tags: string[]
+  /** 1 = highest … 4 = none (Todoist). Visual only; order is still manual. */
+  priority: Priority
 }
 
 /** planned = no commitment yet; committed = commitment locked; skipped = no commitment that day. */

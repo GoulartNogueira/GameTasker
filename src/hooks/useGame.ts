@@ -3,11 +3,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as api from '@/lib/api'
 import * as game from '@/game/logic'
+import type { Priority } from '@/game/capture'
 import { getRules, type Size } from '@/game/rules'
 import { addDays, localTime } from '@/game/time'
 import type { Effects, GameState, Task } from '@/game/types'
 
 const HISTORY_DAYS = 14
+
+/** What a quick-add produces. */
+export interface Draft {
+  title: string
+  size: Size
+  priority?: Priority
+  project?: string
+  tags?: string[]
+}
 
 function useClock() {
   const [now, setNow] = useState(() => new Date())
@@ -86,17 +96,22 @@ export function useGame() {
     run((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }), () => api.updateTask(id, patch))
 
   const actions = {
-    addTask(title: string, size: Size, parentId: string | null): string {
+    addTask(d: Draft, parentId: string | null): string {
       const s = stateRef.current!
+      const parent = s.tasks.find((x) => x.id === parentId)
       const t: Task = {
         id: crypto.randomUUID(),
         parent_id: parentId,
-        title,
-        size,
+        title: d.title,
+        size: d.size,
         position: game.edgePosition(s.tasks, parentId, 'bottom'),
         done_at: null,
         done_day: null,
         notes: null,
+        // Subtasks live in their parent's project unless told otherwise.
+        project: d.project ?? parent?.project ?? null,
+        tags: d.tags ?? [],
+        priority: d.priority ?? 4,
       }
       run((s) => ({ ...s, tasks: [...s.tasks, t] }), () => api.insertTask(t))
       return t.id
@@ -104,6 +119,8 @@ export function useGame() {
     rename: (id: string, title: string) => patchTask(id, { title }),
     setSize: (id: string, size: Size) => patchTask(id, { size }),
     setNotes: (id: string, notes: string) => patchTask(id, { notes: notes.trim() || null }),
+    /** Project, tags, priority. */
+    setMeta: (id: string, patch: Partial<Pick<Task, 'project' | 'tags' | 'priority'>>) => patchTask(id, patch),
     /** Move `id` to the slot of `overId` among its siblings. */
     reorder(id: string, overId: string) {
       const s = stateRef.current!

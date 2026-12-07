@@ -5,7 +5,8 @@ import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points } f
 import type { GameState } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { AddTask, TaskList, TaskRow, type TreeCtx } from './TaskTree'
+import { QuickAdd } from './QuickAdd'
+import { TaskList, TaskRow, type TreeCtx } from './TaskTree'
 
 export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: string; game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void; onCommit: (day: string) => void }) {
   const { today, hour, rules, actions } = game
@@ -53,7 +54,7 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
 
       {adding && (
         <div className="mt-2">
-          <AddTask rules={rules} autoFocus placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} onAdd={(title, size) => actions.plan([actions.addTask(title, size, null)], day)} />
+          <QuickAdd ctx={ctx} autoFocus defaultDay={day} placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} onCancel={() => setAdding(false)} />
         </div>
       )}
 
@@ -86,7 +87,7 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
 }
 
 export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void; onCommit: (day: string) => void }) {
-  const { today, tomorrow, actions, rules } = game
+  const { today, tomorrow } = game
   const later = state.days
     .filter((d) => d.day > tomorrow && dayTasks(d, state.tasks).length > 0)
     .sort((a, b) => a.day.localeCompare(b.day))
@@ -118,7 +119,7 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
 
       <section className="mt-2 flex flex-col gap-2">
         <h2 className="font-bold">Not planned</h2>
-        <AddTask rules={rules} onAdd={(title, size) => actions.addTask(title, size, null)} />
+        <QuickAdd ctx={ctx} />
         <TaskList parentId={null} ctx={{ ...ctx, unplannedOnly: true }} />
         {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Add one above ☝️</p>}
       </section>
