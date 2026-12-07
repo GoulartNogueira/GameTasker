@@ -30,6 +30,9 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   done_at: null,
   done_day: null,
   notes: null,
+  project: null,
+  tags: [],
+  priority: 4,
   ...extra,
 })
 const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, streak })

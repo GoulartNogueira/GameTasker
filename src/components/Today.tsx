@@ -1,17 +1,15 @@
-import { CalendarPlus, Lock, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { CalendarPlus, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points } from '@/game/logic'
 import type { GameState } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { AddTask, TaskList, TaskRow, type TreeCtx } from './TaskTree'
+import { TaskList, TaskRow, type TreeCtx } from './TaskTree'
 
 export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: string; game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void; onCommit: (day: string) => void }) {
   const { today, hour, rules, actions } = game
   const row = state.days.find((d) => d.day === day)
   const ts = dayTasks(row, state.tasks)
-  const [adding, setAdding] = useState(false)
   const isToday = day === today
   const status = isToday ? getPhase(state.days, today, hour, rules) : row?.status ?? 'none'
   const locked = row?.status === 'committed' || row?.status === 'sealed'
@@ -51,21 +49,10 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
         </p>
       )}
 
-      {adding && (
-        <div className="mt-2">
-          <AddTask rules={rules} autoFocus placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} onAdd={(title, size) => actions.plan([actions.addTask(title, size, null)], day)} />
-        </div>
-      )}
-
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant={ts.length ? 'outline' : 'default'} onClick={() => onPlan(day)}>
           <CalendarPlus /> {ts.length ? 'Edit plan' : `Plan ${dayLabel(day, today).toLowerCase()}`}
         </Button>
-        {!adding && (
-          <Button size="icon-sm" variant="ghost" aria-label="New quest for this day" onClick={() => setAdding(true)}>
-            <Plus />
-          </Button>
-        )}
         {!locked && ts.length > 0 && committable && (
           <Button size="sm" className="ml-auto" onClick={() => onCommit(day)}>
             🔒 Commit…
@@ -86,7 +73,7 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
 }
 
 export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void; onCommit: (day: string) => void }) {
-  const { today, tomorrow, actions, rules } = game
+  const { today, tomorrow } = game
   const later = state.days
     .filter((d) => d.day > tomorrow && dayTasks(d, state.tasks).length > 0)
     .sort((a, b) => a.day.localeCompare(b.day))
@@ -118,9 +105,8 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
 
       <section className="mt-2 flex flex-col gap-2">
         <h2 className="font-bold">Not planned</h2>
-        <AddTask rules={rules} onAdd={(title, size) => actions.addTask(title, size, null)} />
         <TaskList parentId={null} ctx={{ ...ctx, unplannedOnly: true }} />
-        {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Add one above ☝️</p>}
+        {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Tap + to add one.</p>}
       </section>
 
       {doneToday.length > 0 && (

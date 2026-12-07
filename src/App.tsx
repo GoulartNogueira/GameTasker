@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { AddButton } from '@/components/AddSheet'
 import { CommitSheet } from '@/components/CommitSheet'
 import { Plan } from '@/components/Plan'
 import { TaskSheet } from '@/components/TaskSheet'
@@ -59,6 +60,7 @@ function Game() {
       <button className="mx-auto mb-20 flex items-center gap-1 text-xs text-muted-foreground" onClick={() => supabase.auth.signOut()}>
         <LogOut className="size-3" /> Sign out
       </button>
+      {!review && <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
       {!review && (
         <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
           <div className="mx-auto flex max-w-md">
