@@ -1,5 +1,5 @@
 import { ArrowUp, AtSign, CalendarDays, Flag, Hash, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -94,7 +94,13 @@ export function SmartInput({
     if (el) setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null)
     scroll()
   }
-  useEffect(scroll, [value])
+  // Caret to restore after a programmatic edit; applied before paint so fast typing can't race it.
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (pendingCaret.current !== null) ref.current?.setSelectionRange(pendingCaret.current, pendingCaret.current)
+    pendingCaret.current = null
+    scroll()
+  }, [value])
 
   const pick = (name: string) => {
     if (!word) return
@@ -103,7 +109,7 @@ export function SmartInput({
     const next = value.slice(0, word.start) + sigil + name + after
     onChange(next)
     const pos = word.start + sigil.length + name.length + 1
-    requestAnimationFrame(() => ref.current?.setSelectionRange(pos, pos))
+    pendingCaret.current = pos
   }
 
   // Mirror: same text, transparent; only the marks' backgrounds show.
@@ -243,7 +249,10 @@ export function QuickAdd({
   // On click, not pointerdown: the tapped element gets its click before the layout shifts.
   useEffect(() => {
     if (!open) return
+    // Ignore the click that opened us (it is still bubbling when this effect runs).
+    const since = performance.now()
     const on = (e: MouseEvent) => {
+      if (e.timeStamp < since) return
       const el = e.target as Element
       if (root.current?.contains(el) || el.closest?.('[data-slot=dropdown-menu-content]')) return
       if (!input.current?.value) {
