@@ -9,12 +9,14 @@ Gamified webapp for tasks. Single user (owner has ADHD).
 ## Principles
 1. Open → see today → act. Under 5s, no navigation.
 2. Capture in under 10s (title + size, nothing else required).
-3. No shame: no "overdue" labels, no red counters.
+3. Ownership: you are the protagonist of your life. Show the truth — kept and broken promises alike — and call you to act on it (Duolingo-style nudges are fine).
 4. Every completion gives instant feedback (XP popup + animation).
 5. Game rules are data, not code: every parameter is upgradeable later.
+6. Don't reinvent the wheel: follow best practices, prefer existing libraries/components (shadcn, date-fns, …) over custom code.
 
 ## MVP
 In: tasks with infinite subtasks, manual priority (ordering), morning commitment, review of yesterday, XP/levels/streak.
+History: done tasks and past plans/commitments are kept. The Plan calendar (month view) shows past days as a green heatmap of done points with committed kept/total (e.g. 4/7), and a read-only log per day.
 Out: projects/tags, AI, Telegram, Habitica, story, habit tracking, dashboards, recurring tasks, notifications, upgrades/classes.
 
 ## Roadmap

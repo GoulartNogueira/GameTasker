@@ -40,6 +40,15 @@ export interface XpEvent {
   task_id: string | null
 }
 
+/** Points of a past (or current) day. Committed = locked promise; done = all sized leaves finished that day. */
+export interface DayStats {
+  committed: number
+  /** Committed points finished by the end of that day. */
+  committedDone: number
+  done: number
+  status: DayStatus | null
+}
+
 export interface GameState {
   tasks: Task[]
   days: Day[]

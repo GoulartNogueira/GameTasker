@@ -7,6 +7,8 @@ import {
   commit,
   defaultSelection,
   commitError,
+  dayStats,
+  heatLevel,
   completeTask,
   dayToReview,
   levelInfo,
@@ -203,5 +205,29 @@ describe('planning', () => {
   it('parent points = sum of open leaves', () => {
     const ts = [task('p', { size: 'L' }), task('a', { parent_id: 'p', size: 'M' }), task('b', { parent_id: 'p' }), task('c', { parent_id: 'p', done_at: 'x' })]
     expect(subtreePoints(ts, ts[0], r)).toBe(4)
+  })
+})
+
+describe('history', () => {
+  const D1 = '2026-12-01'
+  const D2 = '2026-12-02'
+  it('day 1: commit A,B,C, do A,B; day 2: do C and D — all logged', () => {
+    const ts = [
+      task('A', { size: 'M', done_day: D1, done_at: 'x' }),
+      task('B', { size: 'S', done_day: D1, done_at: 'x' }),
+      task('C', { size: 'M', done_day: D2, done_at: 'x' }),
+      task('D', { size: 'L', done_day: D2, done_at: 'x' }),
+    ]
+    const days: Day[] = [{ day: D1, status: 'broken', task_ids: ['A', 'B', 'C'], committed_ids: ['A', 'B', 'C'] }]
+    const m = dayStats(days, ts, r)
+    expect(m.get(D1)).toEqual({ committed: 7, committedDone: 4, done: 4, status: 'broken' })
+    expect(m.get(D2)).toEqual({ committed: 0, committedDone: 0, done: 11, status: null })
+  })
+  it('auto-completed parents are not counted twice', () => {
+    const ts = [task('p', { size: 'L', done_day: D1, done_at: 'x' }), task('c', { parent_id: 'p', size: 'S', done_day: D1, done_at: 'x' })]
+    expect(dayStats([], ts, r).get(D1)?.done).toBe(1)
+  })
+  it('heat level scales with capacity', () => {
+    expect([0, 1, 3, 6, 10, 20].map((p) => heatLevel(p, r))).toEqual([0, 1, 2, 3, 4, 4])
   })
 })

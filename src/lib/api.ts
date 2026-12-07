@@ -3,6 +3,7 @@ import type { Day, Effects, GameState, Task } from '@/game/types'
 import { supabase } from './supabase'
 
 const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes'
+const DAY_COLS = 'day,status,task_ids,committed_ids'
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -13,7 +14,7 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 export async function loadState(sinceDay: string): Promise<GameState> {
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),
-    supabase.from('days').select('day,status,task_ids,committed_ids').or(`status.eq.committed,day.gte.${sinceDay}`),
+    supabase.from('days').select(DAY_COLS).or(`status.eq.committed,day.gte.${sinceDay}`),
     supabase.from('xp_totals').select('xp').maybeSingle(),
     supabase.from('profiles').select('streak').maybeSingle(),
   ])
@@ -36,6 +37,15 @@ export async function updateTask(id: string, patch: Partial<Task>) {
 
 export async function deleteTask(id: string) {
   check(await supabase.from('tasks').delete().eq('id', id))
+}
+
+/** Days in [from, to] plus every task they planned or that was done in that range . */
+export async function loadHistory(from: string, to: string): Promise<{ days: Day[]; tasks: Task[] }> {
+  const days = check(await supabase.from('days').select(DAY_COLS).gte('day', from).lte('day', to)) as Day[]
+  const ids = [...new Set(days.flatMap((d) => d.task_ids))]
+  const filter = `and(done_day.gte.${from},done_day.lte.${to})` + (ids.length ? `,id.in.(${ids.join(',')})` : '')
+  const tasks = check(await supabase.from('tasks').select(TASK_COLS).or(filter)) as Task[]
+  return { days, tasks }
 }
 
 export async function upsertDays(days: Day[]) {
