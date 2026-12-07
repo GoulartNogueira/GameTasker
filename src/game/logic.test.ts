@@ -30,7 +30,6 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   done_at: null,
   done_day: null,
   notes: null,
-  deleted_at: null,
   ...extra,
 })
 const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, streak })
@@ -216,7 +215,7 @@ describe('history', () => {
     const ts = [
       task('A', { size: 'M', done_day: D1, done_at: 'x' }),
       task('B', { size: 'S', done_day: D1, done_at: 'x' }),
-      task('C', { size: 'M', done_day: D2, done_at: 'x', deleted_at: 'x' }),
+      task('C', { size: 'M', done_day: D2, done_at: 'x' }),
       task('D', { size: 'L', done_day: D2, done_at: 'x' }),
     ]
     const days: Day[] = [{ day: D1, status: 'broken', task_ids: ['A', 'B', 'C'], committed_ids: ['A', 'B', 'C'] }]

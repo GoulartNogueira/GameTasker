@@ -63,7 +63,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 
 function Row({ task, day, ctx, rules, leaf, committed }: { task: Task; day: string; ctx: TreeCtx; rules: Rules; leaf: boolean; committed?: boolean }) {
   const onTime = !!task.done_day && task.done_day <= day
-  const status = onTime ? null : task.done_day ? `done ${dayLabel(task.done_day, ctx.today, true)}` : task.deleted_at ? 'deleted' : 'open'
+  const status = onTime ? null : task.done_day ? `done ${dayLabel(task.done_day, ctx.today, true)}` : 'open'
   const live = ctx.tasks.some((t) => t.id === task.id)
   return (
     <div className="flex min-h-9 items-center gap-2">

@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Lock, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { endOfMonth, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from 'date-fns'
+import { Lock, Plus, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
 import { ancestry, canCommit, dayStats, dayTasks, heatLevel, isCommitted, isLeaf, isOpen, openLeaves, points } from '@/game/logic'
-import { addDays } from '@/game/time'
 import type { Day, GameState, Task } from '@/game/types'
 import * as api from '@/lib/api'
 import type { Game } from '@/hooks/useGame'
@@ -11,7 +12,6 @@ import { cn, dayLabel } from '@/lib/utils'
 import { DayLog } from './DayLog'
 import { Breadcrumb, SizeBadge, type TreeCtx } from './TaskTree'
 
-const WEEKS = 5
 /** GitHub-style green, by done points. */
 const HEAT = ['', 'bg-emerald-100 dark:bg-emerald-950', 'bg-emerald-200 dark:bg-emerald-900', 'bg-emerald-400 dark:bg-emerald-700', 'bg-emerald-600 text-white dark:bg-emerald-500']
 
@@ -41,22 +41,52 @@ function useHistory(state: GameState, from: string, to: string, today: string) {
   }, [hist, state.days, state.tasks])
 }
 
-/** Monday on/before `day`. */
-function weekStart(day: string) {
-  const dow = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7
-  return addDays(day, -dow)
+type Cell = { label?: React.ReactNode; className?: string; title?: string }
+/** Lets the day-picker's DayButton read per-day info without being re-created each render. */
+const CellCtx = createContext<(day: string) => Cell>(() => ({}))
+
+function DayCell(props: React.ComponentProps<typeof CalendarDayButton>) {
+  const c = useContext(CellCtx)(format(props.day.date, 'yyyy-MM-dd'))
+  return (
+    <CalendarDayButton {...props} title={c.title} className={cn(props.className, c.className)}>
+      {props.children}
+      <span className="flex h-3 items-center text-[0.6rem] font-semibold tabular-nums">{c.label}</span>
+    </CalendarDayButton>
+  )
 }
+
+const ymd = (d: Date) => format(d, 'yyyy-MM-dd')
 
 export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; state: GameState; ctx: TreeCtx; day: string; setDay: (d: string) => void; onCommit: (day: string) => void }) {
   const { today, rules, actions } = game
-  // Two weeks of history above the selected week.
-  const [start, setStart] = useState(() => weekStart(addDays(day, -14)))
-  const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(start, i))
-  const hist = useHistory(state, cells[0], cells[cells.length - 1], today)
+  const [month, setMonth] = useState(() => parseISO(day))
+  const from = ymd(startOfWeek(startOfMonth(month), { weekStartsOn: 1 }))
+  const to = ymd(endOfWeek(endOfMonth(month), { weekStartsOn: 1 }))
+  const hist = useHistory(state, from, to, today)
   const stats = useMemo(() => dayStats(hist.days, hist.tasks, rules), [hist, rules])
-  const shown = cells.filter((d) => d < today).map((d) => stats.get(d))
-  const sum = (k: 'committed' | 'committedDone' | 'done') => shown.reduce((n, s) => n + (s?.[k] ?? 0), 0)
-  const sealed = shown.filter((s) => s?.status === 'sealed').length
+  const monthKey = format(month, 'yyyy-MM')
+  const shown = [...stats].filter(([d]) => d < today && d.startsWith(monthKey)).map(([, s]) => s)
+  const sum = (k: 'committed' | 'committedDone' | 'done') => shown.reduce((n, s) => n + s[k], 0)
+  const sealed = shown.filter((s) => s.status === 'sealed').length
+
+  const cell = (d: string): Cell => {
+    if (d < today) {
+      const s = stats.get(d)
+      if (!s) return {}
+      return {
+        className: s.done ? HEAT[heatLevel(s.done, rules)] : undefined,
+        title: `${s.done} pt done${s.committed ? ` · committed ${s.committedDone}/${s.committed}` : ''}`,
+        label: s.status === 'sealed' ? '🏆' : s.committed ? `${s.committedDone}/${s.committed}` : s.done ? `${s.done}pt` : null,
+      }
+    }
+    const r = state.days.find((x) => x.day === d)
+    const pts = points(dayTasks(r, state.tasks).filter(isOpen), rules)
+    const locked = r?.status === 'committed' || r?.status === 'sealed'
+    return {
+      className: cn(locked && 'bg-amber-100 dark:bg-amber-900/40', r?.status === 'sealed' && 'bg-emerald-100 dark:bg-emerald-900/40'),
+      label: locked ? <Lock className="size-2.5" /> : pts > 0 ? <span className={cn(pts > rules.capacity && 'text-amber-600')}>{pts}pt</span> : null,
+    }
+  }
   const row = state.days.find((d) => d.day === day)
   const canEdit = day >= today
   const locked = row?.status === 'committed' || row?.status === 'sealed'
@@ -68,66 +98,21 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
-      <div className="flex items-center">
-        <Button size="icon" variant="ghost" aria-label="Earlier" onClick={() => setStart(addDays(start, -7 * WEEKS))}>
-          <ChevronLeft />
-        </Button>
-        <h2 className="flex-1 text-center font-semibold">{new Date(cells[17] + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2>
-        <Button size="icon" variant="ghost" aria-label="Later" onClick={() => setStart(addDays(start, 7 * WEEKS))}>
-          <ChevronRight />
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-7 gap-1 text-center">
-        {cells.slice(0, 7).map((d) => (
-          <span key={d} className="text-[0.65rem] font-medium text-muted-foreground uppercase">
-            {new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' })}
-          </span>
-        ))}
-        {cells.map((d) => {
-          const r = state.days.find((x) => x.day === d)
-          const pts = points(dayTasks(r, state.tasks).filter(isOpen), rules)
-          const locked = r?.status === 'committed' || r?.status === 'sealed'
-          if (d < today) {
-            const s = stats.get(d)
-            return (
-              <button
-                key={d}
-                onClick={() => setDay(d)}
-                title={s ? `${s.done} pt done${s.committed ? ` · committed ${s.committedDone}/${s.committed}` : ''}` : undefined}
-                className={cn(
-                  'flex aspect-square flex-col items-center justify-center rounded-lg text-sm text-muted-foreground',
-                  s?.done ? HEAT[heatLevel(s.done, rules)] : 'bg-muted/40',
-                  d === day && 'ring-2 ring-primary',
-                )}
-              >
-                {Number(d.slice(8))}
-                <span className="flex h-3 items-center text-[0.6rem] font-semibold tabular-nums">
-                  {s?.status === 'sealed' ? '🏆' : s?.committed ? `${s.committedDone}/${s.committed}` : s?.done ? `${s.done}pt` : ''}
-                </span>
-              </button>
-            )
-          }
-          return (
-            <button
-              key={d}
-              onClick={() => setDay(d)}
-              className={cn(
-                'flex aspect-square flex-col items-center justify-center rounded-lg border text-sm',
-                d === today && 'border-primary font-bold',
-                d === day && 'bg-primary text-primary-foreground',
-                locked && d !== day && 'bg-amber-100 dark:bg-amber-900/40',
-                r?.status === 'sealed' && d !== day && 'bg-emerald-100 dark:bg-emerald-900/40',
-              )}
-            >
-              {Number(d.slice(8))}
-              <span className={cn('flex h-3 items-center text-[0.6rem] tabular-nums', pts > rules.capacity && 'font-bold text-amber-600')}>
-                {locked ? <Lock className="size-2.5" /> : pts > 0 ? `${pts}pt` : ''}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <CellCtx value={cell}>
+        <Calendar
+          mode="single"
+          required
+          weekStartsOn={1}
+          fixedWeeks
+          month={month}
+          onMonthChange={setMonth}
+          selected={parseISO(day)}
+          onSelect={(d) => setDay(ymd(d))}
+          components={{ DayButton: DayCell }}
+          className="w-full p-0 [--cell-size:--spacing(11)]"
+          classNames={{ root: 'w-full' }}
+        />
+      </CellCtx>
 
       {shown.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">

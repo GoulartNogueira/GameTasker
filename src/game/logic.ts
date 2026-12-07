@@ -179,7 +179,6 @@ export function skip(today: string, current?: Day): Effects {
 /**
  * Per-day points. Done = sized leaves finished that day (an auto-completed parent is
  * skipped: the child that completed it is done the same day, so it is always in `tasks`).
- * Deleted tasks still count: the past happened.
  */
 export function dayStats(days: Day[], tasks: Task[], r: Rules): Map<string, DayStats> {
   const byId = new Map(tasks.map((t) => [t.id, t]))

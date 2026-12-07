@@ -11,8 +11,6 @@ export interface Task {
   done_day: string | null
   /** Free-form details; the title stays short. */
   notes: string | null
-  /** Soft delete: hidden from planning, kept for history. */
-  deleted_at: string | null
 }
 
 /** planned = no commitment yet; committed = commitment locked; skipped = no commitment that day. */
