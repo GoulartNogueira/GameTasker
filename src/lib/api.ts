@@ -13,7 +13,7 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 export async function loadState(sinceDay: string): Promise<GameState> {
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),
-    supabase.from('days').select('day,status,task_ids,optional_ids').or(`status.eq.committed,day.gte.${sinceDay}`),
+    supabase.from('days').select('day,status,task_ids,committed_ids').or(`status.eq.committed,day.gte.${sinceDay}`),
     supabase.from('xp_totals').select('xp').maybeSingle(),
     supabase.from('profiles').select('streak').maybeSingle(),
   ])

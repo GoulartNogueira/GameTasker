@@ -24,22 +24,18 @@ export function TaskSheet({ id, ctx, onClose }: { id: string | null; ctx: TreeCt
 }
 
 function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () => void }) {
-  const { tasks, days, actions, rules, today, plans } = ctx
+  const { tasks, actions, rules, today, plans } = ctx
   const leaf = isLeaf(tasks, task)
   const open = isOpen(task)
   const leaves = openLeaves(tasks, task)
   const plan = leaf ? plans.get(task.id) : undefined
-  const locked = leaves.some((l) => plans.get(l.id)?.status === 'committed')
+  const locked = leaves.some((l) => plans.get(l.id)?.committed)
   const plannedDays = new Set(leaves.map((l) => plans.get(l.id)?.day ?? null))
   const current = plannedDays.size === 1 ? [...plannedDays][0] : undefined // undefined = mixed
   const parent = tasks.find((t) => t.id === task.parent_id)
   const subs = children(tasks, task.id).filter(isOpen)
-  const optional = leaves.length > 0 && leaves.every((l) => plans.get(l.id)?.status === 'optional')
-  const dayRow = current ? days.find((d) => d.day === current) : undefined
-  // Only a draft day can hold committable tasks; on a committed/skipped day everything is optional.
-  const draftDay = !!current && (!dayRow || dayRow.status === 'planned')
 
-  const choose = (day: string | null) => actions.plan([task.id], day, optional)
+  const choose = (day: string | null) => actions.plan([task.id], day)
   const chips: [string, string | null][] = [
     ['Today', today],
     ['Tomorrow', addDays(today, 1)],
@@ -134,16 +130,6 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
             </div>
           )}
           {current === undefined && !locked && <p className="mt-1 text-xs text-muted-foreground">Subtasks are spread across several days.</p>}
-          {current && !locked && (
-            draftDay ? (
-              <label className="mt-2 flex items-center gap-2 text-sm">
-                <input type="checkbox" className="size-4" checked={optional} onChange={() => actions.plan([task.id], current, !optional)} />
-                Optional <span className="text-xs text-muted-foreground">· not committed, no harm if skipped</span>
-              </label>
-            ) : (
-              <p className="mt-1 text-xs text-muted-foreground">Optional · {dayLabel(current, today).toLowerCase()} is already committed.</p>
-            )
-          )}
         </Field>
       )}
 
@@ -156,7 +142,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
               ))}
             </div>
           )}
-          {plan?.status === 'committed' ? (
+          {plan?.committed ? (
             <p className="text-xs text-muted-foreground">Committed tasks can't be split.</p>
           ) : (
             <AddTask
@@ -165,7 +151,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
               onAdd={(title, size) => {
                 const id = actions.addTask(title, size, task.id)
                 // A planned leaf that gets split hands its plan to the new subtask.
-                if (plan && plan.status !== 'committed') actions.plan([id], plan.day, plan.status === 'optional')
+                if (plan && !plan.committed) actions.plan([id], plan.day)
               }}
             />
           )}

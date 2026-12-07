@@ -20,11 +20,12 @@
 erDiagram
   tasks ||--o{ tasks : parent_id
   tasks { uuid id; uuid parent_id; text title; text notes; text size; float position; timestamptz done_at; date done_day }
-  days { date day; text status; uuid_array task_ids; uuid_array optional_ids }
+  days { date day; text status; uuid_array task_ids; uuid_array committed_ids }
   xp_events { date day; int amount; text reason; uuid task_id }
   profiles { int streak }
 ```
-- `days.status`: committed → sealed | broken; or skipped.
+- `days.task_ids` = the day's plan (editable); `days.committed_ids` = locked commitment, a subset picked at commit.
+- `days.status`: planned → committed → sealed | broken; or skipped.
 - XP is an append-only ledger; `xp_totals` view sums it.
 - Day boundaries use `rules.timeZone` (America/Sao_Paulo).
 - Writes are client-side, not transactional (acceptable for single user). Move actions to Postgres RPCs if multi-user/atomicity becomes needed.

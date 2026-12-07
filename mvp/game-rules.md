@@ -36,8 +36,8 @@ stateDiagram-v2
 ## Planning
 - Any task can be planned for any day (today or later) and re-planned freely. Planning a parent plans all its open leaves.
 - A task is planned for at most one day. Splitting a planned leaf passes the plan to the new subtask.
-- A plan becomes a **commitment** only when the user commits it (within the commit window). Committed tasks are locked.
-- **Optional tasks**: a day can also hold optional tasks. They are never committed, don't count toward capacity, earn base XP (side quest) and are simply unplanned if left undone. Any planned task can be toggled optional before commit; anything added to an already committed/skipped day is optional.
+- A day's plan is a free list: add/remove tasks any time, even after committing.
+- **Commit** = pick a subset of the plan (default: all, in order, within capacity). Only that subset is locked and promised; everything else planned is a side quest, with no special marking. Uncommitted tasks left undone just drop back to "Not planned".
 - Main page: Today · Tomorrow · Later (collapsed) · Not planned. Plan page: calendar with points per day.
 
 ## Commitment
@@ -49,8 +49,8 @@ stateDiagram-v2
 | seal bonus | +20 XP |
 | streak multiplier | `1 + 0.1 × streak`, max 2.0 |
 
-- Pick leaf tasks for today; points sum ≤ capacity.
-- After committing, the list is locked. Other tasks done that day are "side quests" (base XP).
+- Pick leaf tasks from the day's plan; points sum ≤ capacity.
+- After committing, the picked list is locked. Any other task done that day is a "side quest" (base XP).
 - Committed task done → base × commit multiplier. All done → seal bonus + streak +1.
 - Every XP gain × streak multiplier (rounded).
 

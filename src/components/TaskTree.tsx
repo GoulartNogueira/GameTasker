@@ -17,7 +17,7 @@ export interface TreeCtx {
   rules: Rules
   today: string
   days: Day[]
-  /** Day each task is planned/committed/optional for. */
+  /** Day each task is planned for, and whether it's committed. */
   plans: Map<string, PlanEntry>
   /** Show only tasks that still have unplanned work. */
   unplannedOnly?: boolean
@@ -83,17 +83,13 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   if (!plan) return null
   return (
     <span
-      title={plan.status === 'optional' ? 'Optional' : undefined}
       className={cn(
         'flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium',
-        plan.status === 'committed' && 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
-        plan.status === 'planned' && 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200',
-        plan.status === 'optional' && 'border border-dashed border-sky-400 text-sky-800 dark:text-sky-200',
+        plan.committed ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200',
       )}
     >
-      {plan.status === 'committed' && <Lock className="size-3" />}
+      {plan.committed && <Lock className="size-3" />}
       {dayLabel(plan.day, today, true)}
-      {plan.status === 'optional' && '?'}
     </span>
   )
 }
@@ -181,7 +177,7 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
 }
 
 /** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean }) {
+export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; committed?: boolean }) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   return (
@@ -192,6 +188,7 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task:
         {showPath && <Breadcrumb task={task} ctx={ctx} />}
         <button className="flex w-full min-w-0 items-center gap-1 py-1 text-left" onClick={() => ctx.openTask(task.id)}>
           <span className={cn('truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
+          {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
           {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
         </button>
       </div>

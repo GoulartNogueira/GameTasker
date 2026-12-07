@@ -108,78 +108,70 @@ export function commitError(state: GameState, ids: string[], day: string, today:
   return null
 }
 
-/** Commit `ids`; optional tasks of the day stay optional. */
-export function commit(ids: string[], day: string, optionalIds: string[] = []): Effects {
-  return { taskPatches: [], xp: [], day: { day, status: 'committed', task_ids: ids, optional_ids: optionalIds } }
+/** Lock `ids` (picked from the day's plan) as the day's commitment. */
+export function commit(ids: string[], day: string, plan: string[] = []): Effects {
+  return { taskPatches: [], xp: [], day: { day, status: 'committed', task_ids: [...plan, ...ids.filter((x) => !plan.includes(x))], committed_ids: ids } }
+}
+
+/** Default commit selection: plan order, skipping tasks that would exceed capacity. */
+export function defaultSelection(ts: Task[], r: Rules): string[] {
+  let left = r.capacity
+  return ts.filter((t) => {
+    const p = t.size ? r.sizes[t.size].points : 0
+    if (!t.size || p > left) return false
+    left -= p
+    return true
+  }).map((t) => t.id)
 }
 
 // ---------- Planning ----------
 
-/** Tasks of a day row that still exist (open ones only for drafts). */
+/** Tasks planned for a day: open leaves, plus those done on that day. Committed ones first. */
 export function dayTasks(day: Day | undefined, tasks: Task[]): Task[] {
   if (!day) return []
-  const ts = day.task_ids.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t)
-  return day.status === 'planned' ? ts.filter((t) => isLeaf(tasks, t)) : ts
-}
-
-/** Optional tasks of a day: open leaves plus those done on that day. */
-export function dayOptional(day: Day | undefined, tasks: Task[]): Task[] {
-  if (!day) return []
-  return (day.optional_ids ?? [])
+  const ts = day.task_ids
     .map((id) => tasks.find((t) => t.id === id))
-    .filter((t): t is Task => !!t && (isLeaf(tasks, t) || t.done_day === day.day))
+    .filter((t): t is Task => !!t && (isLeaf(tasks, t) || t.done_day === day.day || day.committed_ids.includes(t.id)))
+  return [...ts.filter((t) => day.committed_ids.includes(t.id)), ...ts.filter((t) => !day.committed_ids.includes(t.id))]
 }
 
-const isLocked = (d: Day) => d.status === 'committed' || d.status === 'sealed'
+/** Is `id` part of a locked commitment of this day? */
+export const isCommitted = (d: Day, id: string) => (d.status === 'committed' || d.status === 'sealed') && d.committed_ids.includes(id)
 
-/** Where each task is planned (today or later). Committed wins over planned, planned over optional. */
+/** Where each task is planned (today or later). */
 export function planIndex(days: Day[], today: string): Map<string, PlanEntry> {
   const m = new Map<string, PlanEntry>()
-  const rank = { optional: 0, planned: 1, committed: 2 }
-  const put = (id: string, e: PlanEntry) => {
-    const cur = m.get(id)
-    if (!cur || rank[e.status] > rank[cur.status]) m.set(id, e)
-  }
   for (const d of days) {
-    if (d.day < today || d.status === 'broken') continue
-    if (d.status === 'planned' || isLocked(d)) for (const id of d.task_ids) put(id, { day: d.day, status: d.status === 'planned' ? 'planned' : 'committed' })
-    for (const id of d.optional_ids ?? []) put(id, { day: d.day, status: 'optional' })
+    if (d.day < today) continue
+    for (const id of d.task_ids) if (!m.get(id)?.committed) m.set(id, { day: d.day, committed: isCommitted(d, id) })
   }
   return m
 }
 
 /**
- * Plan `ids` for `day` (null = unplan). Removes them from every other editable list.
- * Committed tasks never move. On a locked (committed/sealed/skipped) day, or when
- * `optional` is set, tasks go to the day's optional list. Returns the changed days.
+ * Plan `ids` for `day` (null = unplan), removing them from any other day's plan.
+ * Committed tasks never move. Returns the changed days.
  */
-export function planTasks(days: Day[], ids: string[], day: string | null, today: string, optional = false): Day[] {
-  const committed = new Set(days.filter((d) => d.day >= today && isLocked(d)).flatMap((d) => d.task_ids))
-  ids = ids.filter((id) => !committed.has(id))
+export function planTasks(days: Day[], ids: string[], day: string | null, today: string): Day[] {
+  const locked = new Set(days.filter((d) => d.day >= today).flatMap((d) => d.task_ids.filter((id) => isCommitted(d, id))))
+  ids = ids.filter((id) => !locked.has(id))
   if (ids.length === 0) return []
-  const keep = (xs: string[]) => xs.filter((x) => !ids.includes(x))
   const changed: Day[] = []
   for (const d of days) {
     if (d.day < today || d.day === day) continue
-    const task_ids = d.status === 'planned' ? keep(d.task_ids) : d.task_ids
-    const optional_ids = keep(d.optional_ids ?? [])
-    if (task_ids.length !== d.task_ids.length || optional_ids.length !== (d.optional_ids ?? []).length) changed.push({ ...d, task_ids, optional_ids })
+    const task_ids = d.task_ids.filter((x) => !ids.includes(x))
+    if (task_ids.length !== d.task_ids.length) changed.push({ ...d, task_ids })
   }
   if (day) {
-    const d = days.find((x) => x.day === day)
-    const draft = !d || d.status === 'planned'
-    const task_ids = draft ? keep(d?.task_ids ?? []) : d.task_ids
-    const optional_ids = keep(d?.optional_ids ?? [])
-    ;(optional || !draft ? optional_ids : task_ids).push(...ids)
-    changed.push({ day, status: d?.status ?? 'planned', task_ids, optional_ids })
+    const d = days.find((x) => x.day === day) ?? { day, status: 'planned', task_ids: [], committed_ids: [] }
+    changed.push({ ...d, task_ids: [...d.task_ids, ...ids.filter((x) => !d.task_ids.includes(x))] })
   }
   return changed
 }
 
-/** Skip today's commitment; anything planned becomes optional. */
+/** Skip today's commitment; the plan stays (as side quests). */
 export function skip(today: string, current?: Day): Effects {
-  const optional_ids = [...(current?.task_ids ?? []), ...(current?.optional_ids ?? [])]
-  return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: [], optional_ids } }
+  return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: current?.task_ids ?? [], committed_ids: [] } }
 }
 
 // ---------- Completion ----------
@@ -222,7 +214,7 @@ class Draft {
     if (!t || !isLeaf(this.tasks, t)) return
     const r = this.r
     const commitment = this.days.find((d) => d.day === day && d.status === 'committed')
-    const committed = !!commitment?.task_ids.includes(id)
+    const committed = !!commitment?.committed_ids.includes(id)
 
     this.patch(t, { done_at: this.nowIso, done_day: day })
     const base = t.size ? r.sizes[t.size].xp : 0
@@ -247,7 +239,7 @@ class Draft {
 
   allDone(d: Day) {
     // A committed task that no longer exists cannot block the seal.
-    return d.task_ids.every((id) => {
+    return d.committed_ids.every((id) => {
       const t = this.tasks.find((x) => x.id === id)
       return !t || !isOpen(t)
     })
@@ -271,7 +263,7 @@ export function completeTask(s: GameState, id: string, today: string, now: Date,
  */
 export function resolveReview(s: GameState, day: Day, doneIds: string[], now: Date, r: Rules): Effects {
   const d = new Draft(s, r, now.toISOString())
-  const open = day.task_ids.filter((id) => s.tasks.some((t) => t.id === id && isOpen(t)))
+  const open = day.committed_ids.filter((id) => s.tasks.some((t) => t.id === id && isOpen(t)))
   for (const id of open) if (doneIds.includes(id)) d.complete(id, day.day)
   if (d.days.find((x) => x.day === day.day)?.status === 'committed') {
     if (d.allDone(day)) {

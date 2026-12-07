@@ -13,22 +13,22 @@ export interface Task {
   notes: string | null
 }
 
-/** planned = editable draft; committed = locked promise. */
+/** planned = no commitment yet; committed = commitment locked; skipped = no commitment that day. */
 export type DayStatus = 'planned' | 'committed' | 'skipped' | 'sealed' | 'broken'
 
 export interface Day {
   day: string
   status: DayStatus
-  /** Planned (draft) or committed (locked) tasks. */
+  /** Everything planned for the day. Always editable, except committed tasks. */
   task_ids: string[]
-  /** Optional tasks: planned for the day but never committed, so no harm if left undone. Editable on any day. */
-  optional_ids?: string[]
+  /** The commitment: locked subset of task_ids picked when committing. The rest are side quests. */
+  committed_ids: string[]
 }
 
-/** Where an open task is planned: committed (locked), planned (draft, will be committed) or optional. */
+/** Where an open task is planned, and whether it's part of that day's commitment (locked). */
 export interface PlanEntry {
   day: string
-  status: 'planned' | 'committed' | 'optional'
+  committed: boolean
 }
 
 export type XpReason = 'task' | 'quest' | 'seal'

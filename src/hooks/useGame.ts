@@ -128,28 +128,23 @@ export function useGame() {
       run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTask(id))
     },
     complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules)),
-    /** Commit `day`'s open planned tasks. */
-    commit(day: string) {
+    /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */
+    commit(day: string, ids: string[]) {
       const s = stateRef.current!
-      const row = s.days.find((d) => d.day === day)
-      const ids = (row?.task_ids ?? []).filter((id) => s.tasks.some((t) => t.id === id && game.isLeaf(s.tasks, t)))
       const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
-      applyFx(game.commit(ids, day, row?.optional_ids))
+      applyFx(game.commit(ids, day, s.days.find((d) => d.day === day)?.task_ids))
       toast('🔒 Committed! Done tasks earn ×' + rules.commitMultiplier)
     },
-    /**
-     * Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null.
-     * `optional` tasks are never committed; on an already committed day every addition is optional.
-     */
-    plan(ids: string[], day: string | null, optional = false) {
+    /** Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null. */
+    plan(ids: string[], day: string | null) {
       const s = stateRef.current!
       const leafIds = ids.flatMap((id) => {
         const t = s.tasks.find((x) => x.id === id)
         return t ? game.openLeaves(s.tasks, t).map((l) => l.id) : []
       })
       if (leafIds.length === 0) return
-      const changed = game.planTasks(s.days, leafIds, day, today, optional)
+      const changed = game.planTasks(s.days, leafIds, day, today)
       if (changed.length === 0) return toast.error("Committed tasks can't be moved.")
       run(
         (s) => ({ ...s, days: [...s.days.filter((d) => !changed.some((c) => c.day === d.day)), ...changed] }),

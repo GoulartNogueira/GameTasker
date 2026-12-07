@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 /** Ask, for each unresolved committed task of a previous day, whether it got done. */
 export function Review({ day, tasks, onResolve }: { day: Day; tasks: Task[]; onResolve: (doneIds: string[]) => void }) {
-  const open = day.task_ids.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t && isOpen(t))
+  const open = day.committed_ids.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t && isOpen(t))
   const [answers, setAnswers] = useState<Record<string, boolean>>({})
   const allAnswered = open.every((t) => t.id in answers)
 
