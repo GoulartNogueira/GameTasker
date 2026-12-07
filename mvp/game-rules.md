@@ -8,6 +8,8 @@ All numbers are **rule parameters**: constants in `src/game/rules.ts`, always re
 - Parent auto-completes when all children are done → **quest bonus +20 XP** ❓ (cascades up).
 - Priority = manual order among siblings (top = most important). New tasks go to the bottom.
 - Committed tasks can't be deleted or split while committed.
+- Title stays short; optional **notes** hold details (shown as a 📝 icon on the row, edited in the task sheet).
+- Subtasks show their parent path; each segment opens that parent.
 
 | Size | Meaning | Points | Base XP |
 |---|---|---|---|
@@ -34,7 +36,8 @@ stateDiagram-v2
 ## Planning
 - Any task can be planned for any day (today or later) and re-planned freely. Planning a parent plans all its open leaves.
 - A task is planned for at most one day. Splitting a planned leaf passes the plan to the new subtask.
-- A plan becomes a **commitment** only when the user commits it (within the commit window). Committed days are locked.
+- A day's plan is a free list: add/remove tasks any time, even after committing.
+- **Commit** = pick a subset of the plan (default: all, in order, within capacity). Only that subset is locked and promised; everything else planned is a side quest, with no special marking. Uncommitted tasks left undone just drop back to "Not planned".
 - Main page: Today · Tomorrow · Later (collapsed) · Not planned. Plan page: calendar with points per day.
 
 ## Commitment
@@ -46,8 +49,8 @@ stateDiagram-v2
 | seal bonus | +20 XP |
 | streak multiplier | `1 + 0.1 × streak`, max 2.0 |
 
-- Pick leaf tasks for today; points sum ≤ capacity.
-- After committing, the list is locked. Other tasks done that day are "side quests" (base XP).
+- Pick leaf tasks from the day's plan; points sum ≤ capacity.
+- After committing, the picked list is locked. Any other task done that day is a "side quest" (base XP).
 - Committed task done → base × commit multiplier. All done → seal bonus + streak +1.
 - Every XP gain × streak multiplier (rounded).
 

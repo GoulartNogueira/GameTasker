@@ -2,11 +2,11 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, Lock, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ancestry, children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
+import { children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
 import { addDays } from '@/game/time'
 import type { Task } from '@/game/types'
 import { cn, dayLabel } from '@/lib/utils'
-import { AddTask, SizePicker, TaskRow, type TreeCtx } from './TaskTree'
+import { AddTask, Breadcrumb, SizePicker, TaskRow, type TreeCtx } from './TaskTree'
 
 /** Bottom sheet with everything about one task: title, size, plan, subtasks, delete. */
 export function TaskSheet({ id, ctx, onClose }: { id: string | null; ctx: TreeCtx; onClose: () => void }) {
@@ -29,7 +29,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
   const open = isOpen(task)
   const leaves = openLeaves(tasks, task)
   const plan = leaf ? plans.get(task.id) : undefined
-  const locked = leaves.some((l) => plans.get(l.id)?.status === 'committed')
+  const locked = leaves.some((l) => plans.get(l.id)?.committed)
   const plannedDays = new Set(leaves.map((l) => plans.get(l.id)?.day ?? null))
   const current = plannedDays.size === 1 ? [...plannedDays][0] : undefined // undefined = mixed
   const parent = tasks.find((t) => t.id === task.parent_id)
@@ -46,10 +46,12 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-1">
         {parent ? (
-          <button className="flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground" onClick={() => ctx.openTask(parent.id)}>
-            <ChevronLeft className="size-3.5 shrink-0" />
-            <span className="truncate">{ancestry(tasks, task).join(' › ')}</span>
-          </button>
+          <>
+            <button className="shrink-0 p-1 text-muted-foreground" onClick={() => ctx.openTask(parent.id)} aria-label="Open parent">
+              <ChevronLeft className="size-4" />
+            </button>
+            <Breadcrumb task={task} ctx={ctx} className="text-xs" />
+          </>
         ) : (
           <span className="text-xs text-muted-foreground">Quest</span>
         )}
@@ -68,6 +70,17 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </Dialog.Title>
+
+      <textarea
+        key={task.notes ?? ''}
+        defaultValue={task.notes ?? ''}
+        placeholder="Notes, details, links…"
+        aria-label="Notes"
+        maxLength={10000}
+        rows={2}
+        className="field-sizing-content max-h-60 min-h-16 w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        onBlur={(e) => e.target.value.trim() !== (task.notes ?? '') && actions.setNotes(task.id, e.target.value)}
+      />
 
       {open && (
         <Field label="Size">
@@ -129,7 +142,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
               ))}
             </div>
           )}
-          {plan?.status === 'committed' ? (
+          {plan?.committed ? (
             <p className="text-xs text-muted-foreground">Committed tasks can't be split.</p>
           ) : (
             <AddTask
@@ -138,7 +151,7 @@ function Body({ task, ctx, onClose }: { task: Task; ctx: TreeCtx; onClose: () =>
               onAdd={(title, size) => {
                 const id = actions.addTask(title, size, task.id)
                 // A planned leaf that gets split hands its plan to the new subtask.
-                if (plan?.status === 'planned') actions.plan([id], plan.day)
+                if (plan && !plan.committed) actions.plan([id], plan.day)
               }}
             />
           )}

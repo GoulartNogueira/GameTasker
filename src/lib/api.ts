@@ -2,7 +2,7 @@
 import type { Day, Effects, GameState, Task } from '@/game/types'
 import { supabase } from './supabase'
 
-const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day'
+const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes'
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -13,7 +13,7 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 export async function loadState(sinceDay: string): Promise<GameState> {
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),
-    supabase.from('days').select('day,status,task_ids').or(`status.eq.committed,day.gte.${sinceDay}`),
+    supabase.from('days').select('day,status,task_ids,committed_ids').or(`status.eq.committed,day.gte.${sinceDay}`),
     supabase.from('xp_totals').select('xp').maybeSingle(),
     supabase.from('profiles').select('streak').maybeSingle(),
   ])

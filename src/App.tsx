@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { CommitSheet } from '@/components/CommitSheet'
 import { Plan } from '@/components/Plan'
 import { TaskSheet } from '@/components/TaskSheet'
 import type { TreeCtx } from '@/components/TaskTree'
@@ -35,9 +36,10 @@ function Game() {
   const { state, today } = game
   const [hash, go, replace] = useHash()
   const [openId, setOpenId] = useState<string | null>(null)
+  const [commitDay, setCommitDay] = useState<string | null>(null)
   if (!state) return <p className="p-8 text-center text-muted-foreground">Loading…</p>
   const review = dayToReview(state.days, today)
-  const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, plans: planIndex(state.days, today), openTask: setOpenId, actions: game.actions }
+  const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, days: state.days, plans: planIndex(state.days, today), openTask: setOpenId, actions: game.actions }
   const [page, param] = hash.split('/')
   const planDay = /^\d{4}-\d{2}-\d{2}$/.test(param ?? '') && param >= today ? param : today
   const tabs = [
@@ -50,9 +52,9 @@ function Game() {
       {review ? (
         <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} />
       ) : page === 'plan' ? (
-        <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} />
+        <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} onCommit={setCommitDay} />
       ) : (
-        <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} />
+        <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} onCommit={setCommitDay} />
       )}
       <button className="mx-auto mb-20 flex items-center gap-1 text-xs text-muted-foreground" onClick={() => supabase.auth.signOut()}>
         <LogOut className="size-3" /> Sign out
@@ -74,6 +76,7 @@ function Game() {
         </nav>
       )}
       <TaskSheet id={openId} ctx={ctx} onClose={() => setOpenId(null)} />
+      <CommitSheet day={commitDay} game={game} ctx={ctx} onClose={() => setCommitDay(null)} />
     </>
   )
 }
