@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { BASE_RULES as r } from './rules'
-import { localTime } from './time'
-import type { Day, GameState, Task } from './types'
+import { BASE_RULES as r } from './rules.ts'
+import { localTime } from './time.ts'
+import type { Day, GameState, Task } from './types.ts'
 import {
   applyEffects,
   commit,
@@ -18,7 +18,8 @@ import {
   subtreePoints,
   resolveReview,
   streakMultiplier,
-} from './logic'
+  uncompleteTask,
+} from './logic.ts'
 
 const now = new Date('2026-12-03T15:00:00Z')
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -136,6 +137,28 @@ describe('completion XP', () => {
     const tasks = [task('p'), task('a', { parent_id: 'p' }), task('b', { parent_id: 'p' })]
     expect(completeTask(state(tasks), 'a', T, now, r).taskPatches.map((p) => p.id)).toEqual(['a'])
     expect(completeTask(state(tasks), 'p', T, now, r).xp).toEqual([])
+  })
+})
+
+describe('uncomplete', () => {
+  const T = '2026-12-03'
+  it('reopens the task and its auto-completed parents, taking back their XP', () => {
+    const tasks = [task('p', { size: null }), task('c', { parent_id: 'p' })]
+    const s = applyEffects(state(tasks), completeTask(state(tasks), 'c', T, now, r))
+    const fx = uncompleteTask(s, 'c', { c: 10, p: 20 }, r)
+    expect(fx.xp.map((e) => [e.reason, e.task_id, e.amount, e.day])).toEqual([
+      ['uncomplete', 'c', -10, T],
+      ['uncomplete', 'p', -20, T],
+    ])
+    expect(applyEffects(s, fx).tasks.every((t) => t.done_at === null && t.done_day === null)).toBe(true)
+    expect(fx.day).toBeUndefined()
+    expect(fx.streak).toBeUndefined()
+  })
+
+  it('open tasks and already-refunded XP are no-ops', () => {
+    expect(uncompleteTask(state([task('a')]), 'a', { a: 10 }, r)).toEqual({ taskPatches: [], xp: [] })
+    const done = state([task('a', { done_at: now.toISOString(), done_day: T })])
+    expect(uncompleteTask(done, 'a', { a: 0 }, r).xp).toEqual([])
   })
 })
 

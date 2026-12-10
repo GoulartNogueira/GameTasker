@@ -112,10 +112,10 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
       {doneToday.length > 0 && (
         <details className="text-sm text-muted-foreground">
           <summary>Other quests done today ({doneToday.length})</summary>
-          <ul className="mt-1 ml-4 list-disc">
+          <ul className="mt-1">
             {doneToday.map((t) => (
-              <li key={t.id} className="line-through">
-                {t.title}
+              <li key={t.id}>
+                <TaskRow task={t} ctx={ctx} showPath hidePlan />
               </li>
             ))}
           </ul>

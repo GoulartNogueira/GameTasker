@@ -8,6 +8,7 @@ All numbers are **rule parameters**: constants in `src/game/rules.ts`, always re
 - Parent auto-completes when all children are done → **quest bonus +20 XP** ❓ (cascades up).
 - Priority = manual order among siblings (top = most important). New tasks go to the bottom.
 - Committed tasks can't be deleted or split while committed.
+- A done task without subtasks can be reopened: it takes back the XP it (and any parent it auto-completed) earned. Seals and streak stay.
 - Title stays short; optional **notes** hold details (shown as a 📝 icon on the row, edited in the task sheet).
 - Subtasks show their parent path; each segment opens that parent.
 

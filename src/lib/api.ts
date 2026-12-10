@@ -18,7 +18,7 @@ export async function loadState(sinceDay: string): Promise<GameState> {
     supabase.from('xp_totals').select('xp').maybeSingle(),
     supabase.from('profiles').select('streak').maybeSingle(),
   ])
-  if (!check(profile)) check(await supabase.from('profiles').insert({}))
+  if (!check(profile)) check(await supabase.from('profiles').upsert({}, { onConflict: 'user_id', ignoreDuplicates: true }))
   return {
     tasks: check(tasks) as Task[],
     days: check(days) as Day[],
@@ -52,11 +52,27 @@ export async function upsertDays(days: Day[]) {
   if (days.length) check(await supabase.from('days').upsert(days))
 }
 
+/** Effects without XP (commit, skip). XP and streak are written only by the `game` function. */
 export async function persistEffects(fx: Effects) {
   const merged = new Map<string, Partial<Task>>()
   for (const p of fx.taskPatches) merged.set(p.id, { ...merged.get(p.id), ...p.patch })
   await Promise.all([...merged].map(([id, patch]) => updateTask(id, patch)))
-  if (fx.xp.length) check(await supabase.from('xp_events').insert(fx.xp))
   if (fx.day) check(await supabase.from('days').upsert(fx.day))
-  if (fx.streak !== undefined) check(await supabase.from('profiles').update({ streak: fx.streak }).not('user_id', 'is', null))
 }
+
+async function invoke<T>(name: string, body: object = {}): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(name, { body })
+  if (error) {
+    const detail = await error.context?.json?.().catch(() => null)
+    throw new Error(detail?.error ?? error.message)
+  }
+  return data as T
+}
+
+export type GameAction = { action: 'complete' | 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] }
+
+/** Runs an XP-earning action on the server; returns the authoritative totals. */
+export const gameAction = (a: GameAction) => invoke<{ xp: number; streak: number }>('game', a)
+
+export const todoist = (route: 'authorize' | 'pull' | 'push' | 'disconnect') =>
+  invoke<{ connected?: boolean; changed?: boolean; url?: string }>(`todoist/${route}`)

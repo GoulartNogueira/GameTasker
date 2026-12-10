@@ -1,5 +1,5 @@
-import type { Priority } from './capture'
-import type { Size } from './rules'
+import type { Priority } from './capture.ts'
+import type { Size } from './rules.ts'
 
 export interface Task {
   id: string
@@ -36,7 +36,7 @@ export interface PlanEntry {
   committed: boolean
 }
 
-export type XpReason = 'task' | 'quest' | 'seal'
+export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete'
 
 export interface XpEvent {
   day: string

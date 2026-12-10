@@ -1,7 +1,7 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
-import type { Rules } from './rules'
-import { addDays } from './time'
-import type { Day, DayStats, Effects, GameState, PlanEntry, Task } from './types'
+import type { Rules } from './rules.ts'
+import { addDays } from './time.ts'
+import type { Day, DayStats, Effects, GameState, PlanEntry, Task } from './types.ts'
 
 // ---------- XP, streak, level ----------
 
@@ -285,11 +285,27 @@ class Draft {
     const t = this.tasks.find((x) => x.id === id)
     if (t) this.patch(t, { position: edgePosition(this.tasks, t.parent_id, 'top', t.id) })
   }
+
+  /** Reopen a done task and its done ancestors, taking back the XP each one earned. Seals and streak stay. */
+  uncomplete(id: string, earned: Record<string, number>) {
+    for (let t = this.tasks.find((x) => x.id === id); t && !isOpen(t); t = this.tasks.find((x) => x.id === t!.parent_id)) {
+      const amount = earned[t.id] ?? 0
+      if (amount > 0) this.fx.xp.push({ day: t.done_day!, reason: 'uncomplete', task_id: t.id, amount: -amount })
+      this.patch(t, { done_at: null, done_day: null })
+    }
+  }
 }
 
 export function completeTask(s: GameState, id: string, today: string, now: Date, r: Rules): Effects {
   const d = new Draft(s, r, now.toISOString())
   d.complete(id, today)
+  return d.fx
+}
+
+/** `earned` = net XP per task id (from the ledger), so un-completing gives back exactly what was earned. */
+export function uncompleteTask(s: GameState, id: string, earned: Record<string, number>, r: Rules): Effects {
+  const d = new Draft(s, r, new Date().toISOString())
+  d.uncomplete(id, earned)
   return d.fx
 }
 
