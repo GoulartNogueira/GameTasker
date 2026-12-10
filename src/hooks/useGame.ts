@@ -9,6 +9,10 @@ import { addDays, localTime } from '@/game/time'
 import type { Effects, GameState, Task } from '@/game/types'
 
 const HISTORY_DAYS = 14
+/** Pull from Todoist when the app regains focus, at most this often. */
+const TODOIST_PULL_EVERY = 30_000
+/** Push to Todoist this long after the last local write. */
+const TODOIST_PUSH_DELAY = 2_000
 
 /** What a quick-add produces. */
 export interface Draft {
@@ -65,28 +69,73 @@ export function useGame() {
     setState(await api.loadState(localTime(since, rules.timeZone).day))
   }, [now, rules.timeZone, setState])
 
-  useEffect(() => {
-    if (!stateRef.current) reload().catch((e) => toast.error(e.message))
+  // ---- Todoist: pull on load/focus (then push what's pending); push shortly after local writes ----
+  const [todoist, setTodoist] = useState<boolean | null>(null) // null = unknown yet
+  const todoistRef = useRef({ connected: false, lastPull: 0, pushTimer: 0 })
+
+  const syncTodoist = useCallback(async () => {
+    const t = todoistRef.current
+    t.lastPull = Date.now()
+    const r = await api.todoist('pull')
+    t.connected = !!r.connected
+    setTodoist(t.connected)
+    if (!t.connected) return
+    // Webhooks may already have applied changes, so refresh even when this pull found nothing.
+    await reload()
+    await api.todoist('push')
   }, [reload])
+
+  const schedulePush = useCallback(() => {
+    const t = todoistRef.current
+    if (!t.connected) return
+    clearTimeout(t.pushTimer)
+    t.pushTimer = setTimeout(() => api.todoist('push').catch((e) => console.warn('Todoist push', e)), TODOIST_PUSH_DELAY)
+  }, [])
+
+  useEffect(() => {
+    if (stateRef.current) return
+    reload()
+      .then(() => syncTodoist().catch((e) => console.warn('Todoist sync', e)))
+      .catch((e) => toast.error(e.message))
+  }, [reload, syncTodoist])
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (stateRef.current && Date.now() - todoistRef.current.lastPull > TODOIST_PULL_EVERY) syncTodoist().catch((e) => console.warn('Todoist sync', e))
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [syncTodoist])
 
   /** Optimistic update, then persist; on failure, resync from the server. */
   const run = useCallback(
     (update: (s: GameState) => GameState, persist: () => Promise<unknown>) => {
       if (stateRef.current) setState(update(stateRef.current))
-      persist().catch((e: Error) => {
-        toast.error(`Not saved: ${e.message}`)
-        reload().catch(() => {})
-      })
+      persist()
+        .then(schedulePush)
+        .catch((e: Error) => {
+          toast.error(`Not saved: ${e.message}`)
+          reload().catch(() => {})
+        })
     },
-    [reload, setState],
+    [reload, setState, schedulePush],
+  )
+
+  /** XP and streak come back from the server, which recomputes the action with the same rules. */
+  const serverAction = useCallback(
+    (a: api.GameAction) => () =>
+      api.gameAction(a).then(({ xp, streak }) => {
+        if (stateRef.current) setState({ ...stateRef.current, xp, streak })
+      }),
+    [setState],
   )
 
   const applyFx = useCallback(
-    (fx: Effects, feedback = true) => {
+    (fx: Effects, persist: () => Promise<unknown> = () => api.persistEffects(fx), feedback = true) => {
       const before = stateRef.current
       if (!before) return
       const after = game.applyEffects(before, fx)
-      run(() => after, () => api.persistEffects(fx))
+      run(() => after, persist)
       if (feedback && fx.xp.length) celebrate(fx, before, after)
     },
     [run],
@@ -144,7 +193,9 @@ export function useGame() {
       }
       run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTask(id))
     },
-    complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules)),
+    complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules), serverAction({ action: 'complete', id })),
+    /** Reopen a done task; the server takes back the XP it earned. */
+    uncomplete: (id: string) => applyFx(game.uncompleteTask(stateRef.current!, id, {}, rules), serverAction({ action: 'uncomplete', id }), false),
     /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */
     commit(day: string, ids: string[]) {
       const s = stateRef.current!
@@ -172,11 +223,24 @@ export function useGame() {
     review(doneIds: string[]) {
       const s = stateRef.current!
       const d = game.dayToReview(s.days, today)
-      if (d) applyFx(game.resolveReview(s, d, doneIds, new Date(), rules))
+      if (d) applyFx(game.resolveReview(s, d, doneIds, new Date(), rules), serverAction({ action: 'review', doneIds }))
     },
   }
 
-  return { state, today, tomorrow: addDays(today, 1), hour, rules, actions }
+  const todoistActions = {
+    connected: todoist,
+    connect: () => api.todoist('authorize').then((r) => location.assign(r.url!)).catch((e) => toast.error(e.message)),
+    disconnect: () =>
+      api
+        .todoist('disconnect')
+        .then(() => {
+          todoistRef.current.connected = false
+          setTodoist(false)
+        })
+        .catch((e) => toast.error(e.message)),
+  }
+
+  return { state, today, tomorrow: addDays(today, 1), hour, rules, actions, todoist: todoistActions }
 }
 
 export type Game = ReturnType<typeof useGame>

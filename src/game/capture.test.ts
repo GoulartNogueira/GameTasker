@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCapture, wordAt } from './capture'
+import { parseCapture, wordAt } from './capture.ts'
 
 const today = '2026-12-07' // Monday
 

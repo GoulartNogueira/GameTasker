@@ -10,7 +10,7 @@ Backlog with a suggested approach for each. Ordered by value ÷ effort, highest 
 ## 2. API (CRUD tasks programmatically)
 - Already exists: Supabase PostgREST + RLS. Missing piece is auth for scripts: personal API tokens.
 - Simplest: an Edge Function `/api/tasks` that checks a hashed token from `api_tokens` and uses the service role, scoped to that user. Keeps game logic consistency if completions go through it (port `completeTask` or move actions to Postgres RPCs — see `tech.md`).
-- Prerequisite for Telegram bot, Todoist/Habitica sync, widget.
+- Prerequisite for Telegram bot, Habitica sync, widget.
 
 ## 3. Gamification: skill tree / stats
 Points earned per level (or gold from XP) spent on upgrades. `rules.ts` already reads through `getRules()` — upgrades just override parameters.
@@ -26,9 +26,5 @@ Email OTP is fine for one user. Add Google/Passkeys via Supabase Auth providers 
 - Options: (a) app shortcuts in `manifest.webmanifest` ("Add quest", "Today") — free, minutes of work; (b) wrap as TWA/Capacitor and write a native Glance widget reading the API (#2) — real effort; (c) a third-party widget app (e.g. KWGT) hitting the API.
 - Recommend (a) now, (b) only if it proves needed.
 
-## 6. Todoist integration
-- One-way import first (Todoist REST v2: tasks + `parent_id` → subtasks; priority → order). Two-way sync is costly (conflicts, IDs mapping).
-- Needs `external_id`/`source` columns on `tasks` and an Edge Function with the user's Todoist token.
-
-## 7. Habitica integration
+## 6. Habitica integration
 - Habitica API: push completions as "To-Do" scoring to earn Habitica rewards. Questionable value: two competing game economies. Consider only if the owner keeps a Habitica party/social reason.

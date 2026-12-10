@@ -167,6 +167,8 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
 export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; committed?: boolean }) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
+  // A done task without subtasks can be reopened (its XP is taken back).
+  const reopenable = done && !ctx.tasks.some((c) => c.parent_id === task.id)
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
@@ -174,9 +176,9 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed
         <Checkbox
           className={cn('size-5 rounded-full', !done && task.priority < 4 && ['border-2', PRIORITY_BORDER[task.priority]])}
           checked={done}
-          disabled={done || !leaf}
-          onCheckedChange={() => ctx.actions.complete(task.id)}
-          aria-label={task.priority < 4 ? `Complete (priority ${task.priority})` : 'Complete'}
+          disabled={done ? !reopenable : !leaf}
+          onCheckedChange={() => (done ? ctx.actions.uncomplete(task.id) : ctx.actions.complete(task.id))}
+          aria-label={done ? 'Reopen' : task.priority < 4 ? `Complete (priority ${task.priority})` : 'Complete'}
         />
       )}
       <div className="min-w-0 flex-1 px-1">

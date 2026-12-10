@@ -57,9 +57,15 @@ function Game() {
       ) : (
         <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} onCommit={setCommitDay} />
       )}
-      <button className="mx-auto mb-20 flex items-center gap-1 text-xs text-muted-foreground" onClick={() => supabase.auth.signOut()}>
-        <LogOut className="size-3" /> Sign out
-      </button>
+      <div className="mx-auto mb-20 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+        {game.todoist.connected === false && <button onClick={game.todoist.connect}>Connect Todoist</button>}
+        {game.todoist.connected && (
+          <button onClick={() => confirm('Stop syncing with Todoist? Tasks stay in both apps.') && game.todoist.disconnect()}>Todoist ✓ · Disconnect</button>
+        )}
+        <button className="flex items-center gap-1" onClick={() => supabase.auth.signOut()}>
+          <LogOut className="size-3" /> Sign out
+        </button>
+      </div>
       {!review && <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
       {!review && (
         <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">

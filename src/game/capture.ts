@@ -2,8 +2,8 @@
 //   "Pagar conta de água hoje #financeiro @casa p1 grande"
 // → title "Pagar conta de água", day today, project financeiro, tags [casa], priority 1, size L.
 // Whole words only, order doesn't matter. Single-value kinds: last one wins (earlier ones stay text).
-import type { Size } from './rules'
-import { addDays } from './time'
+import type { Size } from './rules.ts'
+import { addDays } from './time.ts'
 
 export type Priority = 1 | 2 | 3 | 4
 export type TokenKind = 'day' | 'size' | 'priority' | 'project' | 'tag'
