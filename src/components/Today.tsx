@@ -1,10 +1,12 @@
-import { CalendarPlus } from 'lucide-react'
+import { CalendarPlus, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points } from '@/game/logic'
+import { Input } from '@/components/ui/input'
+import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points, searchIds } from '@/game/logic'
 import type { Day, GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
-import { dayLabel } from '@/lib/utils'
-import { CommitGroup, ProjectGroups, TaskRow, type TreeCtx } from './TaskTree'
+import { cn, dayLabel } from '@/lib/utils'
+import { CommitGroup, PriorityGroups, ProjectGroups, TaskRow, type TreeCtx } from './TaskTree'
 
 /** A day's tasks: the locked commitment as its own group, then the side quests. */
 function DayTasks({ row, ts, ctx, note }: { row?: Day; ts: Task[]; ctx: TreeCtx; note?: React.ReactNode }) {
@@ -108,8 +110,7 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
       )}
 
       <section className="mt-2 flex flex-col gap-2">
-        <h2 className="font-bold">Not planned</h2>
-        <ProjectGroups ctx={{ ...ctx, unplannedOnly: true }} />
+        <NotPlanned ctx={ctx} />
         {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Tap + to add one.</p>}
       </section>
 
@@ -126,5 +127,46 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
         </details>
       )}
     </main>
+  )
+}
+
+type GroupBy = 'project' | 'priority'
+
+/** Unplanned work with a text filter and a project / priority grouping (remembered). */
+function NotPlanned({ ctx }: { ctx: TreeCtx }) {
+  const [query, setQuery] = useState('')
+  const [by, setBy] = useState<GroupBy>(() => (localStorage.getItem('notPlanned.groupBy') === 'priority' ? 'priority' : 'project'))
+  const pick = (v: GroupBy) => {
+    setBy(v)
+    localStorage.setItem('notPlanned.groupBy', v)
+  }
+  const match = useMemo(() => searchIds(ctx.tasks, query), [ctx.tasks, query])
+  const sub = { ...ctx, unplannedOnly: true, match }
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <h2 className="font-bold">Not planned</h2>
+        <div className="ml-auto flex rounded-lg border p-0.5 text-xs" role="radiogroup" aria-label="Group by">
+          {(['project', 'priority'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={by === v}
+              className={cn('h-6 rounded-md px-2 font-medium capitalize', by === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+              onClick={() => pick(v)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter: words, #project, @tag" aria-label="Filter tasks" className="pl-8" />
+      </div>
+      {by === 'priority' ? <PriorityGroups ctx={sub} /> : <ProjectGroups ctx={sub} />}
+      {match && match.size === 0 && <p className="py-2 text-center text-sm text-muted-foreground">No matching quests.</p>}
+    </>
   )
 }

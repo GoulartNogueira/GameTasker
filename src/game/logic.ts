@@ -57,6 +57,31 @@ export function totalPoints(tasks: Task[], t: Task, r: Rules): number {
   return cs.reduce((s, c) => s + totalPoints(tasks, c, r), 0)
 }
 
+/** Lowercase, accents stripped: for forgiving text search. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
+/**
+ * Text filter over the tree: every word must appear in the task's title, #project or @tags.
+ * Returns ids to show (hits, their ancestors and their descendants), or null for an empty query.
+ */
+export function searchIds(tasks: Task[], query: string): Set<string> | null {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  if (words.length === 0) return null
+  const text = (t: Task) => fold([t.title, t.project && `#${t.project}`, ...t.tags.map((x) => `@${x}`)].filter(Boolean).join(' '))
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const out = new Set<string>()
+  const down = (id: string) => {
+    out.add(id)
+    for (const c of tasks) if (c.parent_id === id) down(c.id)
+  }
+  for (const t of tasks) {
+    if (!words.every((w) => text(t).includes(w))) continue
+    down(t.id)
+    for (let p = t.parent_id && byId.get(t.parent_id); p; p = p.parent_id ? byId.get(p.parent_id) : undefined) out.add(p.id)
+  }
+  return out
+}
+
 /** Clusters by `project` (no project first, then A-Z), keeping the input order inside each. */
 export function groupByProject<T extends { project: string | null }>(items: T[]): { project: string | null; items: T[] }[] {
   const m = new Map<string | null, T[]>()

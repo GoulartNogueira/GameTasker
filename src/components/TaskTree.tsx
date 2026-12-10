@@ -9,7 +9,8 @@ import type { Rules, Size } from '@/game/rules'
 import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { PRIORITY_BORDER } from './QuickAdd'
+import type { Priority } from '@/game/capture'
+import { PRIORITY_CIRCLE, PRIORITY_COLOR } from './QuickAdd'
 
 export interface TreeCtx {
   tasks: Task[]
@@ -20,6 +21,8 @@ export interface TreeCtx {
   plans: Map<string, PlanEntry>
   /** Show only tasks that still have unplanned work. */
   unplannedOnly?: boolean
+  /** Search filter: only these ids are shown (see searchIds). */
+  match?: Set<string> | null
   openTask: (id: string) => void
   actions: Game['actions']
 }
@@ -88,6 +91,40 @@ export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
   ))
 }
 
+/** Unplanned open leaves, flat, P1 first; tree order inside each priority. */
+export function PriorityGroups({ ctx }: { ctx: TreeCtx }) {
+  const leaves: Task[] = []
+  const walk = (parentId: string | null) => {
+    for (const t of children(ctx.tasks, parentId)) {
+      if (!isOpen(t)) continue
+      if (isLeaf(ctx.tasks, t)) {
+        if (!ctx.plans.has(t.id) && (!ctx.match || ctx.match.has(t.id))) leaves.push(t)
+      } else walk(t.id)
+    }
+  }
+  walk(null)
+  return ([1, 2, 3, 4] as Priority[]).map((p) => {
+    const items = leaves.filter((t) => t.priority === p)
+    if (items.length === 0) return null
+    return (
+      <details key={p} open className="group">
+        <summary className={cn('flex cursor-pointer list-none items-center gap-1 text-xs font-semibold tracking-wide uppercase', PRIORITY_COLOR[p])}>
+          <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+          Priority {p}
+          <span className="font-normal text-muted-foreground">({items.length})</span>
+        </summary>
+        <ul className="flex flex-col">
+          {items.map((t) => (
+            <li key={t.id}>
+              <TaskRow task={t} ctx={ctx} showPath />
+            </li>
+          ))}
+        </ul>
+      </details>
+    )
+  })
+}
+
 export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today: string }) {
   if (!plan) return null
   return (
@@ -133,6 +170,7 @@ export function Breadcrumb({ task, ctx, className }: { task: Task; ctx: TreeCtx;
 
 function visible(ctx: TreeCtx, t: Task): boolean {
   if (!isOpen(t)) return false
+  if (ctx.match && !ctx.match.has(t.id)) return false
   if (!ctx.unplannedOnly) return true
   const leaves = openLeaves(ctx.tasks, t)
   return leaves.length === 0 || leaves.some((l) => !ctx.plans.has(l.id))
@@ -207,11 +245,11 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task:
       {grip}
       {toggle ?? (
         <Checkbox
-          className={cn('size-5 rounded-full', !done && task.priority < 4 && ['border-2', PRIORITY_BORDER[task.priority]])}
+          className={cn('size-5 rounded-full', !done && ['border-2', PRIORITY_CIRCLE[task.priority]])}
           checked={done}
           disabled={done ? !reopenable : !leaf}
           onCheckedChange={() => (done ? ctx.actions.uncomplete(task.id) : ctx.actions.complete(task.id))}
-          aria-label={done ? 'Reopen' : task.priority < 4 ? `Complete (priority ${task.priority})` : 'Complete'}
+          aria-label={done ? 'Reopen' : `Complete (priority ${task.priority})`}
         />
       )}
       <div className="min-w-0 flex-1 px-1">
