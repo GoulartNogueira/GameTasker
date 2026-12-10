@@ -4,8 +4,9 @@
 //   pull       (user)    → apply Todoist changes; { connected, changed }
 //   push       (user)    → send pending QuestGuide changes
 //   disconnect (user)
-//   webhook    (Todoist) ← any change: just pull for that user (payload ignored; it can be late or out of order)
-import { account, CLIENT_ID, oauthToken, pull, push, sign, syncApi } from '../_shared/todoist.ts'
+//   webhook    (Todoist) ← any change: pull + push for that user (payload ignored; it can be late or out of order).
+//              Always answers 200 once signed: a retried webhook would only repeat the same sync.
+import { account, CLIENT_ID, oauthToken, sign, sync, syncApi } from '../_shared/todoist.ts'
 import { check, db, HttpError, json, serve, userId } from '../_shared/server.ts'
 
 const APP_URL = Deno.env.get('APP_URL') ?? ''
@@ -24,11 +25,13 @@ serve(async (req) => {
   if (route === 'webhook') {
     const body = await req.text()
     if (!safeEqual(req.headers.get('X-Todoist-Hmac-SHA256') ?? '', await sign(body))) throw new HttpError(401, 'Bad signature')
-    const acct = await account({ todoist_user_id: String(JSON.parse(body).user_id) })
-    if (!acct) return json({ ok: true })
-    // Busy (another pull running): fail so Todoist redelivers later.
-    if ((await pull(acct)) === null) throw new HttpError(503, 'Busy')
-    await push(acct) // e.g. parents that auto-completed here
+    try {
+      const acct = await account({ todoist_user_id: String(JSON.parse(body).user_id) })
+      // Busy: the running sync does another round. Push too, e.g. parents that auto-completed here.
+      if (acct) await sync(acct, { pull: true, push: true })
+    } catch (e) {
+      console.error('webhook', e)
+    }
     return json({ ok: true })
   }
 
@@ -66,9 +69,10 @@ serve(async (req) => {
 
   const acct = await account({ user_id: uid })
   if (!acct) return json({ connected: false })
-  if (route === 'pull') return json({ connected: true, changed: (await pull(acct)) ?? false })
+  // Busy (null): the running sync does another round with these changes.
+  if (route === 'pull') return json({ connected: true, changed: (await sync(acct, { pull: true }))?.changed ?? false })
   if (route === 'push') {
-    await push(acct)
+    await sync(acct, { push: true })
     return json({ connected: true })
   }
   throw new HttpError(404, 'Unknown route')
