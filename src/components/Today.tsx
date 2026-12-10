@@ -1,10 +1,30 @@
-import { CalendarPlus, Lock } from 'lucide-react'
+import { CalendarPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points } from '@/game/logic'
-import type { GameState } from '@/game/types'
+import type { Day, GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
-import { cn, dayLabel } from '@/lib/utils'
-import { TaskList, TaskRow, type TreeCtx } from './TaskTree'
+import { dayLabel } from '@/lib/utils'
+import { CommitGroup, ProjectGroups, TaskRow, type TreeCtx } from './TaskTree'
+
+/** A day's tasks: the locked commitment as its own group, then the side quests. */
+function DayTasks({ row, ts, ctx, note }: { row?: Day; ts: Task[]; ctx: TreeCtx; note?: React.ReactNode }) {
+  const committed = row ? ts.filter((t) => isCommitted(row, t.id)) : []
+  const rest = ts.filter((t) => !committed.includes(t))
+  return (
+    <>
+      {committed.length > 0 && (
+        <CommitGroup tasks={committed} sealed={row?.status === 'sealed'} note={note}>
+          {committed.map((t) => (
+            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
+          ))}
+        </CommitGroup>
+      )}
+      {rest.map((t) => (
+        <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
+      ))}
+    </>
+  )
+}
 
 export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: string; game: Game; state: GameState; ctx: TreeCtx; onPlan: (day: string) => void; onCommit: (day: string) => void }) {
   const { today, hour, rules, actions } = game
@@ -14,35 +34,21 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
   const status = isToday ? getPhase(state.days, today, hour, rules) : row?.status ?? 'none'
   const locked = row?.status === 'committed' || row?.status === 'sealed'
   const committable = canCommit(state.days, day, today, hour, rules)
-  const committed = (id: string) => !!row && isCommitted(row, id)
-  const promised = ts.filter((t) => committed(t.id))
   const pts = points(ts.filter(isOpen), rules)
 
   return (
-    <section
-      className={cn(
-        'rounded-xl border p-3',
-        locked && 'border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/30',
-        row?.status === 'sealed' && 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30',
-      )}
-    >
+    <section className="rounded-xl border p-3">
       <h2 className="mb-1 flex items-center gap-2 font-bold">
-        {row?.status === 'sealed' ? '🏆' : locked ? <Lock className="size-4" /> : null}
         {dayLabel(day, today)}
-        <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
-          {locked ? `${promised.filter((t) => !isOpen(t)).length}/${promised.length} committed done` : pts > 0 && `${pts} pt`}
-        </span>
+        <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{pts > 0 && `${pts} pt left`}</span>
       </h2>
 
       {ts.length > 0 && (
         <div className="flex flex-col">
-          {ts.map((t) => (
-            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan committed={locked && committed(t.id)} />
-          ))}
+          <DayTasks row={row} ts={ts} ctx={ctx} note={row?.status === 'committed' && `×${rules.commitMultiplier} XP each · finish all for +${rules.sealBonus} and 🔥+1`} />
         </div>
       )}
 
-      {row?.status === 'committed' && <p className="mt-1 text-xs text-muted-foreground">🔒 ×{rules.commitMultiplier} XP each · finish all for +{rules.sealBonus} and 🔥+1</p>}
       {isToday && status === 'free' && (
         <p className="mt-1 text-sm text-muted-foreground">
           {row?.status === 'skipped' ? 'Skipped' : `Commit window closed at ${rules.commitCutoffHour}:00`} — free day, everything is a side quest.
@@ -93,11 +99,9 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
           {later.map((d) => (
             <div key={d.day} className="mt-2">
               <button className="text-xs font-semibold text-muted-foreground" onClick={() => onPlan(d.day)}>
-                {dayLabel(d.day, today)} {d.status === 'committed' && '🔒'}
+                {dayLabel(d.day, today)}
               </button>
-              {dayTasks(d, state.tasks).map((t) => (
-                <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan committed={isCommitted(d, t.id)} />
-              ))}
+              <DayTasks row={d} ts={dayTasks(d, state.tasks)} ctx={ctx} />
             </div>
           ))}
         </details>
@@ -105,7 +109,7 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
 
       <section className="mt-2 flex flex-col gap-2">
         <h2 className="font-bold">Not planned</h2>
-        <TaskList parentId={null} ctx={{ ...ctx, unplannedOnly: true }} />
+        <ProjectGroups ctx={{ ...ctx, unplannedOnly: true }} />
         {!state.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Tap + to add one.</p>}
       </section>
 

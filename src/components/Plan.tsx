@@ -1,16 +1,16 @@
 import { endOfMonth, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from 'date-fns'
 import { Lock, Plus, X } from 'lucide-react'
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
-import { ancestry, canCommit, dayStats, dayTasks, heatLevel, isCommitted, isLeaf, isOpen, openLeaves, points } from '@/game/logic'
+import { ancestry, canCommit, dayStats, dayTasks, groupByProject, heatLevel, isCommitted, isLeaf, isOpen, openLeaves, points } from '@/game/logic'
 import type { Day, GameState, Task } from '@/game/types'
 import * as api from '@/lib/api'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import { DayLog } from './DayLog'
-import { Breadcrumb, SizeBadge, type TreeCtx } from './TaskTree'
+import { Breadcrumb, CommitGroup, SizeBadge, type TreeCtx } from './TaskTree'
 
 /** GitHub-style green, by done points. */
 const HEAT = ['', 'bg-emerald-100 dark:bg-emerald-950', 'bg-emerald-200 dark:bg-emerald-900', 'bg-emerald-400 dark:bg-emerald-700', 'bg-emerald-600 text-white dark:bg-emerald-500']
@@ -91,10 +91,28 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
   const canEdit = day >= today
   const locked = row?.status === 'committed' || row?.status === 'sealed'
   const ts = dayTasks(row, state.tasks)
+  const committedTs = row ? ts.filter((t) => isCommitted(row, t.id)) : []
+  const planRow = (t: Task) => (
+    <div key={t.id} className="flex min-h-10 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <Breadcrumb task={t} ctx={ctx} />
+        <button className={cn('flex w-full min-w-0 items-center gap-1 text-left', !isOpen(t) && 'text-muted-foreground line-through')} onClick={() => ctx.openTask(t.id)}>
+          <span className="truncate">{t.title}</span>
+        </button>
+      </div>
+      <SizeBadge task={t} tasks={state.tasks} rules={rules} />
+      {canEdit && isOpen(t) && !committedTs.includes(t) && (
+        <Button size="icon-sm" variant="ghost" aria-label="Unplan" onClick={() => actions.plan([t.id], null)}>
+          <X />
+        </Button>
+      )}
+    </div>
+  )
 
   // Unplanned work, grouped by root quest.
   const roots = state.tasks.filter((t) => t.parent_id === null && isOpen(t)).sort((a, b) => a.position - b.position)
-  const groups = roots.map((r) => ({ root: r, leaves: openLeaves(state.tasks, r).filter((l) => !ctx.plans.has(l.id)) })).filter((g) => g.leaves.length > 0)
+  const groups = roots.map((r) => ({ root: r, project: r.project, leaves: openLeaves(state.tasks, r).filter((l) => !ctx.plans.has(l.id)) })).filter((g) => g.leaves.length > 0)
+  const byProject = groupByProject(groups)
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
@@ -143,30 +161,15 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
       ) : (
         <section className="rounded-xl border p-3">
           <h2 className="mb-1 flex items-center gap-2 font-bold">
-            {locked && <Lock className="size-4" />}
             {dayLabel(day, today)}
-            <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{points(ts.filter(isOpen), rules)} pt</span>
+            <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{points(ts.filter(isOpen), rules)} pt left</span>
           </h2>
-          {ts.map((t) => {
-            const committed = !!row && isCommitted(row, t.id)
-            return (
-              <div key={t.id} className="flex min-h-10 items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <Breadcrumb task={t} ctx={ctx} />
-                  <button className={cn('flex w-full min-w-0 items-center gap-1 text-left', !isOpen(t) && 'text-muted-foreground line-through')} onClick={() => ctx.openTask(t.id)}>
-                    <span className="truncate">{t.title}</span>
-                    {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
-                  </button>
-                </div>
-                <SizeBadge task={t} tasks={state.tasks} rules={rules} />
-                {canEdit && isOpen(t) && !committed && (
-                  <Button size="icon-sm" variant="ghost" aria-label="Unplan" onClick={() => actions.plan([t.id], null)}>
-                    <X />
-                  </Button>
-                )}
-              </div>
-            )
-          })}
+          {committedTs.length > 0 && (
+            <CommitGroup tasks={committedTs} sealed={row?.status === 'sealed'}>
+              {committedTs.map(planRow)}
+            </CommitGroup>
+          )}
+          {ts.filter((t) => !committedTs.includes(t)).map(planRow)}
           {ts.length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
           {!locked &&
             ts.length > 0 &&
@@ -186,35 +189,40 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Add to {dayLabel(day, today).toLowerCase()}</h3>
           {groups.length === 0 && <p className="text-sm text-muted-foreground">Everything is planned. 🎉</p>}
-          {groups.map(({ root, leaves }) => (
-            <div key={root.id} className="rounded-lg border px-2">
-              {!isLeaf(state.tasks, root) && (
-                <div className="flex min-h-10 items-center gap-2 border-b">
-                  <span className="flex-1 truncate font-medium">{root.title}</span>
-                  {leaves.length > 1 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        actions.plan(
-                          leaves.map((l) => l.id),
-                          day,
-                        )
-                      }
-                    >
-                      <Plus /> All {points(leaves, rules)}pt
-                    </Button>
+          {byProject.map(({ project, items }) => (
+            <Fragment key={project ?? ''}>
+              {byProject.length > 1 && <h4 className="mt-1 text-xs font-semibold text-muted-foreground">{project ? `#${project}` : 'No project'}</h4>}
+              {items.map(({ root, leaves }) => (
+                <div key={root.id} className="rounded-lg border px-2">
+                  {!isLeaf(state.tasks, root) && (
+                    <div className="flex min-h-10 items-center gap-2 border-b">
+                      <span className="flex-1 truncate font-medium">{root.title}</span>
+                      {leaves.length > 1 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            actions.plan(
+                              leaves.map((l) => l.id),
+                              day,
+                            )
+                          }
+                        >
+                          <Plus /> All {points(leaves, rules)}pt
+                        </Button>
+                      )}
+                    </div>
                   )}
+                  {leaves.map((l) => (
+                    <button key={l.id} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => actions.plan([l.id], day)}>
+                      <Plus className="size-4 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{l.id === root.id ? l.title : [...ancestry(state.tasks, l).slice(1), l.title].join(' › ')}</span>
+                      <SizeBadge task={l} tasks={state.tasks} rules={rules} />
+                    </button>
+                  ))}
                 </div>
-              )}
-              {leaves.map((l) => (
-                <button key={l.id} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => actions.plan([l.id], day)}>
-                  <Plus className="size-4 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{l.id === root.id ? l.title : [...ancestry(state.tasks, l).slice(1), l.title].join(' › ')}</span>
-                  <SizeBadge task={l} tasks={state.tasks} rules={rules} />
-                </button>
               ))}
-            </div>
+            </Fragment>
           ))}
         </section>
       )}

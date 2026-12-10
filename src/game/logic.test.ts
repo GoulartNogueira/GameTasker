@@ -8,6 +8,7 @@ import {
   defaultSelection,
   commitError,
   dayStats,
+  groupByProject,
   heatLevel,
   completeTask,
   dayToReview,
@@ -255,5 +256,21 @@ describe('history', () => {
   })
   it('heat level scales with capacity', () => {
     expect([0, 1, 3, 6, 10, 20].map((p) => heatLevel(p, r))).toEqual([0, 1, 2, 3, 4, 4])
+  })
+})
+
+describe('groupByProject', () => {
+  it('clusters by project, no project first then A-Z, keeping order inside', () => {
+    const xs = [
+      { id: 1, project: 'work' },
+      { id: 2, project: null },
+      { id: 3, project: 'home' },
+      { id: 4, project: 'work' },
+    ]
+    expect(groupByProject(xs).map((g) => [g.project, g.items.map((x) => x.id)])).toEqual([
+      [null, [2]],
+      ['home', [3]],
+      ['work', [1, 4]],
+    ])
   })
 })
