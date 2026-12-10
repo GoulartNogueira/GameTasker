@@ -38,7 +38,9 @@ erDiagram
 Good enough, not perfect: anything missed is caught by the next pull or push.
 - **Push** (after local writes, debounced; after load): every task with `todoist_pending` (new, or `updated_at > synced_at`) → Todoist Sync API commands, diffed against `tasks.todoist` (last known Todoist state). New items use the task id as command uuid, so retries never duplicate. Deletions queue in `todoist_deletions` (trigger).
 - **Pull** (app load/focus, webhook): incremental `/sync` with the stored `sync_token`. A locally pending task wins. Completions run the game rules (XP, quest bonus, seal) on Todoist's completion day.
-- **Webhook** = "go pull, then push"; its payload is ignored (can be late or out of order). HMAC-checked.
+- **Webhook** = "go pull, then push"; its payload is ignored (can be late or out of order). HMAC-checked; always answers 200 so Todoist never retries.
+- **One sync at a time per user** (lease `busy_until`): push and pull never interleave, else a pull between Todoist adding an item and push saving its id imports it twice. A sync asked for meanwhile sets `sync_again`, and the running one does another pull + push round.
+- **Todoist 429**: the lease is held until `retry_after`, so nothing calls Todoist until then.
 - `updated_at` moves on local changes to synced fields (trigger); writes by the sync set `synced_at` instead.
 - Mapping: title/notes ↔ content/description; project ↔ personal project (none ↔ Inbox); tags ↔ labels; size ↔ label `S`/`M`/`L`; active commitment → label `commit` (one way); planned day ↔ due date (date only; recurring dates never sent; an overdue date isn't cleared); p1 = p1 (the API stores it as `priority: 4`).
 - Not synced: shared/workspace projects, sections, order, completed history. Completing a recurring item in Todoist earns no XP.

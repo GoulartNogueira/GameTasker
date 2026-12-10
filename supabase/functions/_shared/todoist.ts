@@ -61,13 +61,69 @@ async function token(acct: Account): Promise<string> {
   return acct.access_token
 }
 
+/** Todoist said "too many requests": no Todoist calls for this user until `until`. */
+class RateLimited extends Error {
+  constructor(public until: string) {
+    super(`Todoist rate limit until ${until}`)
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 export async function syncApi(accessToken: string, body: Record<string, unknown>): Promise<any> {
   const form = new URLSearchParams()
   for (const [k, v] of Object.entries(body)) form.set(k, typeof v === 'string' ? v : JSON.stringify(v))
   const res = await fetch(`${API}/api/v1/sync`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: form })
+  if (res.status === 429) {
+    const wait = Number((await res.json().catch(() => ({})))?.error_extra?.retry_after) || 60
+    throw new RateLimited(new Date(Date.now() + Math.min(wait, 1800) * 1000).toISOString())
+  }
   if (!res.ok) throw new Error(`Todoist ${res.status}: ${await res.text()}`)
   return res.json()
+}
+
+// ---------- One sync at a time per user ----------
+
+const LEASE_MS = 60_000
+const MAX_ROUNDS = 3
+
+/**
+ * Runs a pull and/or push holding the user's lease, so a push and a pull never interleave
+ * (a pull between Todoist adding an item and push saving its id would import it twice).
+ * Returns null when another sync holds the lease: that one then runs a full pull + push again.
+ */
+export async function sync(acct: Account, what: { pull?: boolean; push?: boolean }): Promise<{ changed: boolean } | null> {
+  const uid = acct.user_id
+  const now = new Date().toISOString()
+  const got = check(
+    await db.from('todoist_accounts').update({ busy_until: new Date(Date.now() + LEASE_MS).toISOString() })
+      .eq('user_id', uid).or(`busy_until.is.null,busy_until.lt.${now}`).select('user_id'),
+  )
+  if (!got.length) {
+    check(await db.from('todoist_accounts').update({ sync_again: true }).eq('user_id', uid))
+    return null
+  }
+  let until: string | null = null
+  let released = false
+  try {
+    let changed = false
+    if (what.pull) changed = await pullLocked(acct)
+    if (what.push) await pushLocked(acct)
+    // Release unless someone asked for another round meanwhile (checked and released in one statement).
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const done = check(await db.from('todoist_accounts').update({ busy_until: null }).eq('user_id', uid).eq('sync_again', false).select('user_id'))
+      if ((released = done.length > 0)) return { changed }
+      check(await db.from('todoist_accounts').update({ sync_again: false, busy_until: new Date(Date.now() + LEASE_MS).toISOString() }).eq('user_id', uid))
+      changed = (await pullLocked(acct)) || changed
+      await pushLocked(acct)
+    }
+    return { changed }
+  } catch (e) {
+    if (e instanceof RateLimited) until = e.until
+    throw e
+  } finally {
+    // Released above unless we threw or ran out of rounds. A rate limit keeps everyone out until it ends.
+    if (!released) await db.from('todoist_accounts').update({ busy_until: until }).eq('user_id', uid)
+  }
 }
 
 const loadDays = async (uid: string, today: string) =>
@@ -75,8 +131,8 @@ const loadDays = async (uid: string, today: string) =>
 
 // ---------- QuestGuide -> Todoist ----------
 
-/** Sends every pending task and pending deletion. */
-export async function push(acct: Account) {
+/** Sends every pending task and pending deletion. Call through sync(). */
+async function pushLocked(acct: Account) {
   const uid = acct.user_id
   const today = dayOf(new Date())
   const [pendingRes, delsRes, days] = await Promise.all([
@@ -145,7 +201,7 @@ export async function push(acct: Account) {
     if (!todoist_id) continue
     // synced_at = the version we sent: an edit made meanwhile stays pending.
     const next = { ...w.next, parent_id: real(w.next.parent_id) }
-    check(await db.from('tasks').update({ todoist_id, todoist: next, synced_at: w.t.updated_at }).eq('id', w.t.id))
+    await saveLink(uid, w.t.id, { todoist_id, todoist: next, synced_at: w.t.updated_at }).catch((e) => console.error('todoist link', w.t.id, e.message))
   }
 
   // A deletion is done when it worked or can never work (e.g. already gone in Todoist).
@@ -154,6 +210,21 @@ export async function push(acct: Account) {
     return s === 'ok' || (!!s && (s.http_code ?? 500) < 500)
   })
   if (done.length) check(await db.from('todoist_deletions').delete().eq('user_id', uid).in('todoist_id', done.map((d) => d.todoist_id)))
+}
+
+/**
+ * Links a task to its Todoist item. If a pull already imported that item as another task
+ * (only possible after a crash between adding and linking), that copy is merged away.
+ */
+async function saveLink(uid: string, id: string, link: { todoist_id: string; todoist: unknown; synced_at: string }) {
+  const first = await db.from('tasks').update(link).eq('id', id)
+  if (first.error?.code !== '23505') return check(first)
+  const twin = check(await db.from('tasks').select('id').eq('user_id', uid).eq('todoist_id', link.todoist_id).single()) as { id: string }
+  // Unlink first, so deleting the copy doesn't delete the Todoist item.
+  check(await db.from('tasks').update({ todoist_id: null, synced_at: new Date().toISOString() }).eq('id', twin.id))
+  check(await db.from('tasks').update({ parent_id: id }).eq('parent_id', twin.id))
+  check(await db.from('tasks').delete().eq('id', twin.id))
+  check(await db.from('tasks').update(link).eq('id', id))
 }
 
 // ---------- Todoist -> QuestGuide ----------
@@ -174,25 +245,7 @@ async function linkedTasks(uid: string, todoistIds: string[]): Promise<Map<strin
   return out
 }
 
-/**
- * Applies Todoist changes since the last pull. Returns whether anything changed,
- * or null if another pull for this user is running.
- */
-export async function pull(acct: Account): Promise<boolean | null> {
-  const uid = acct.user_id
-  const now = new Date().toISOString()
-  const lease = check(
-    await db.from('todoist_accounts').update({ pulling_until: new Date(Date.now() + 60_000).toISOString() })
-      .eq('user_id', uid).or(`pulling_until.is.null,pulling_until.lt.${now}`).select('user_id'),
-  )
-  if (!lease.length) return null
-  try {
-    return await pullLocked(acct)
-  } finally {
-    await db.from('todoist_accounts').update({ pulling_until: null }).eq('user_id', uid)
-  }
-}
-
+/** Applies Todoist changes since the last pull; returns whether anything changed. Call through sync(). */
 async function pullLocked(acct: Account): Promise<boolean> {
   const uid = acct.user_id
   const res = await syncApi(await token(acct), { sync_token: acct.sync_token, resource_types: ['projects', 'items'] })
