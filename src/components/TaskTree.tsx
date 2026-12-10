@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, GripVertical, Lock, NotebookText } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ancestors, children, isLeaf, isOpen, openLeaves, subtreePoints } from '@/game/logic'
+import { ancestors, children, groupByProject, hasChildren, isLeaf, isOpen, openLeaves, subtreePoints, totalPoints } from '@/game/logic'
 import type { Rules, Size } from '@/game/rules'
 import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
@@ -46,14 +46,46 @@ export function SizePicker({ value, onChange, rules }: { value: Size | null; onC
   )
 }
 
-/** Leaf: S/M/L. Parent: total points of its open subtasks. */
+/** Leaf (open or done): S/M/L. Parent: points of its open subtasks, or of all of them once done. */
 export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; rules: Rules }) {
-  if (isLeaf(tasks, task)) return task.size ? <span className="w-7 shrink-0 text-center text-xs font-semibold text-muted-foreground">{task.size}</span> : null
+  if (isLeaf(tasks, task) || !hasChildren(tasks, task)) return task.size ? <span className="w-7 shrink-0 text-center text-xs font-semibold text-muted-foreground">{task.size}</span> : null
   return (
     <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums" title="Sum of subtask points">
-      {subtreePoints(tasks, task, rules)} pt
+      {isOpen(task) ? subtreePoints(tasks, task, rules) : totalPoints(tasks, task, rules)} pt
     </span>
   )
+}
+
+/** A day's locked commitment, shown as a group inside the day. */
+export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; sealed: boolean; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className={cn('my-1 rounded-lg border-2 px-2 pb-1', sealed ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30' : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30')}>
+      <h3 className="flex items-center gap-1 pt-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {sealed ? '🏆' : <Lock className="size-3" />} Committed
+        <span className="ml-auto font-normal normal-case tabular-nums">
+          {tasks.filter((t) => !isOpen(t)).length}/{tasks.length} done
+        </span>
+      </h3>
+      {children}
+      {note && <p className="pb-1 text-xs text-muted-foreground">{note}</p>}
+    </div>
+  )
+}
+
+/** Unplanned work, clustered by the root task's project. */
+export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
+  const groups = groupByProject(children(ctx.tasks, null).filter((t) => visible(ctx, t)))
+  if (groups.length === 1 && groups[0].project === null) return <TaskList parentId={null} ctx={ctx} />
+  return groups.map(({ project, items }) => (
+    <details key={project ?? ''} open className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        {project ? `#${project}` : 'No project'}
+        <span className="font-normal">({items.length})</span>
+      </summary>
+      <TaskList parentId={null} ctx={ctx} only={(t) => t.project === project} />
+    </details>
+  ))
 }
 
 export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today: string }) {
@@ -107,8 +139,8 @@ function visible(ctx: TreeCtx, t: Task): boolean {
 }
 
 /** Sortable list of open siblings; drag only reorders within the same parent. */
-export function TaskList({ parentId, ctx }: { parentId: string | null; ctx: TreeCtx }) {
-  const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t))
+export function TaskList({ parentId, ctx, only }: { parentId: string | null; ctx: TreeCtx; only?: (t: Task) => boolean }) {
+  const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t) && (!only || only(t)))
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -164,11 +196,12 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
 }
 
 /** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; committed?: boolean }) {
+export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean }) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   // A done task without subtasks can be reopened (its XP is taken back).
-  const reopenable = done && !ctx.tasks.some((c) => c.parent_id === task.id)
+  const parent = hasChildren(ctx.tasks, task)
+  const reopenable = done && !parent
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
@@ -185,8 +218,7 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, committed
         {showPath && <Breadcrumb task={task} ctx={ctx} />}
         <button className="flex w-full min-w-0 flex-col py-1 text-left" onClick={() => ctx.openTask(task.id)}>
           <span className="flex w-full min-w-0 items-center gap-1">
-            <span className={cn('truncate', done && 'text-muted-foreground line-through', !leaf && 'font-medium')}>{task.title}</span>
-            {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
+            <span className={cn('truncate', done && 'text-muted-foreground line-through', parent && 'font-medium')}>{task.title}</span>
             {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
           </span>
           <Meta task={task} />

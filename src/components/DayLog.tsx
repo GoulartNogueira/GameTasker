@@ -27,9 +27,9 @@ export function DayLog({ day, row, stats, tasks, ctx }: { day: string; row?: Day
       </h2>
       {row?.status === 'skipped' && <p className="text-xs text-muted-foreground">No commitment (skipped).</p>}
       {committed.length > 0 && (
-        <Group title="Committed">
+        <Group title={<><Lock className="size-3" /> Committed</>}>
           {committed.map((t) => (
-            <Row key={t.id} task={t} day={day} ctx={ctx} rules={rules} leaf committed />
+            <Row key={t.id} task={t} day={day} ctx={ctx} rules={rules} leaf />
           ))}
         </Group>
       )}
@@ -52,16 +52,16 @@ export function DayLog({ day, row, stats, tasks, ctx }: { day: string; row?: Day
   )
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
   return (
     <div>
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <h3 className="flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
       {children}
     </div>
   )
 }
 
-function Row({ task, day, ctx, rules, leaf, committed }: { task: Task; day: string; ctx: TreeCtx; rules: Rules; leaf: boolean; committed?: boolean }) {
+function Row({ task, day, ctx, rules, leaf }: { task: Task; day: string; ctx: TreeCtx; rules: Rules; leaf: boolean }) {
   const onTime = !!task.done_day && task.done_day <= day
   const status = onTime ? null : task.done_day ? `done ${dayLabel(task.done_day, ctx.today, true)}` : 'open'
   const live = ctx.tasks.some((t) => t.id === task.id)
@@ -73,7 +73,6 @@ function Row({ task, day, ctx, rules, leaf, committed }: { task: Task; day: stri
       <button className={cn('flex min-w-0 flex-1 items-center gap-1 text-left', !onTime && 'text-muted-foreground')} disabled={!live} onClick={() => ctx.openTask(task.id)}>
         {!leaf && '🗺️'}
         <span className="truncate">{task.title}</span>
-        {committed && <Lock className="size-3 shrink-0 text-amber-600" aria-label="Committed" />}
       </button>
       {status && <span className="shrink-0 text-xs text-muted-foreground">{status}</span>}
       {leaf && task.size && <span className="w-9 shrink-0 text-right text-xs font-semibold text-muted-foreground tabular-nums">{rules.sizes[task.size].points}pt</span>}

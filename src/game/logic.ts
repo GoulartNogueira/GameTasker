@@ -36,6 +36,9 @@ export function isLeaf(tasks: Task[], t: Task): boolean {
   return isOpen(t) && !tasks.some((c) => c.parent_id === t.id && isOpen(c))
 }
 
+/** Has subtasks (open or done). A task without any is a leaf for sizing, done or not. */
+export const hasChildren = (tasks: Task[], t: Task) => tasks.some((c) => c.parent_id === t.id)
+
 export function points(tasks: Task[], r: Rules): number {
   return tasks.reduce((sum, t) => sum + (t.size ? r.sizes[t.size].points : 0), 0)
 }
@@ -45,6 +48,20 @@ export function subtreePoints(tasks: Task[], t: Task, r: Rules): number {
   if (!isOpen(t)) return 0
   if (isLeaf(tasks, t)) return t.size ? r.sizes[t.size].points : 0
   return tasks.filter((c) => c.parent_id === t.id).reduce((s, c) => s + subtreePoints(tasks, c, r), 0)
+}
+
+/** Sum of points of all sized leaves under (and including) `t`, done or open. */
+export function totalPoints(tasks: Task[], t: Task, r: Rules): number {
+  const cs = tasks.filter((c) => c.parent_id === t.id)
+  if (cs.length === 0) return t.size ? r.sizes[t.size].points : 0
+  return cs.reduce((s, c) => s + totalPoints(tasks, c, r), 0)
+}
+
+/** Clusters by `project` (no project first, then A-Z), keeping the input order inside each. */
+export function groupByProject<T extends { project: string | null }>(items: T[]): { project: string | null; items: T[] }[] {
+  const m = new Map<string | null, T[]>()
+  for (const x of items) m.set(x.project, [...(m.get(x.project) ?? []), x])
+  return [...m].sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b))).map(([project, items]) => ({ project, items }))
 }
 
 /** Open sized leaves under `t` (or `t` itself), in tree order. */
