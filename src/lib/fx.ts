@@ -8,7 +8,7 @@ export interface Loot {
 }
 export type Celebration =
   | { kind: 'commit'; keys: { size: Size | null; priority: Priority }[]; maxXp: number; tomorrow: boolean }
-  | { kind: 'seal'; loot: Loot[]; streak: number }
+  | { kind: 'seal'; loot: Loot[]; streak: number; coins: number }
   | { kind: 'level'; level: number }
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches

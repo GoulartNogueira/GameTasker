@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
+import { CalendarDays, ListTodo, LogOut, Swords } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AddButton } from '@/components/AddSheet'
 import { Celebrations } from '@/components/Celebrations'
@@ -8,6 +8,7 @@ import { Plan } from '@/components/Plan'
 import { TaskSheet } from '@/components/TaskSheet'
 import type { TreeCtx } from '@/components/TaskTree'
 import { Header } from '@/components/Header'
+import { Hero } from '@/components/Hero'
 import { Login } from '@/components/Login'
 import { Review } from '@/components/Review'
 import { Today } from '@/components/Today'
@@ -49,12 +50,15 @@ function Game() {
   const tabs = [
     { id: '', label: 'Quests', icon: ListTodo },
     { id: 'plan', label: 'Plan', icon: CalendarDays },
+    { id: 'hero', label: 'Hero', icon: Swords },
   ]
   return (
     <>
-      <Header xp={state.xp} streak={state.streak} rules={game.rules} />
+      <Header xp={state.xp} streak={state.streak} coins={state.coins} rules={game.rules} onHero={() => go('hero')} />
       {review ? (
         <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} />
+      ) : page === 'hero' ? (
+        <Hero game={game} state={state} />
       ) : page === 'plan' ? (
         <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} onCommit={setCommitDay} />
       ) : (
@@ -69,7 +73,7 @@ function Game() {
           <LogOut className="size-3" /> Sign out
         </button>
       </div>
-      {!review && <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
+      {!review && page !== 'hero' && <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
       {!review && (
         <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
           <div className="mx-auto flex max-w-md">

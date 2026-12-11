@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EMPTY_BUILD } from './progression.ts'
 import { BASE_RULES as r } from './rules.ts'
 import { localTime } from './time.ts'
 import type { Day, GameState, Task } from './types.ts'
@@ -39,7 +40,7 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   priority: 4,
   ...extra,
 })
-const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, streak })
+const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, coins: 0, streak, build: EMPTY_BUILD })
 const total = (fx: { xp: { amount: number }[] }) => fx.xp.reduce((s, e) => s + e.amount, 0)
 
 describe('streak & level', () => {
@@ -148,7 +149,7 @@ describe('uncomplete', () => {
   it('reopens the task and its auto-completed parents, taking back their XP', () => {
     const tasks = [task('p', { size: null }), task('c', { parent_id: 'p' })]
     const s = applyEffects(state(tasks), completeTask(state(tasks), 'c', T, now, r))
-    const fx = uncompleteTask(s, 'c', { c: 10, p: 20 }, r)
+    const fx = uncompleteTask(s, 'c', { c: { xp: 10, coins: 3 }, p: { xp: 20, coins: 5 } }, r)
     expect(fx.xp.map((e) => [e.reason, e.task_id, e.amount, e.day])).toEqual([
       ['uncomplete', 'c', -10, T],
       ['uncomplete', 'p', -20, T],
@@ -159,9 +160,9 @@ describe('uncomplete', () => {
   })
 
   it('open tasks and already-refunded XP are no-ops', () => {
-    expect(uncompleteTask(state([task('a')]), 'a', { a: 10 }, r)).toEqual({ taskPatches: [], xp: [] })
+    expect(uncompleteTask(state([task('a')]), 'a', { a: { xp: 10, coins: 2 } }, r)).toEqual({ taskPatches: [], xp: [] })
     const done = state([task('a', { done_at: now.toISOString(), done_day: T })])
-    expect(uncompleteTask(done, 'a', { a: 0 }, r).xp).toEqual([])
+    expect(uncompleteTask(done, 'a', { a: { xp: 0, coins: 0 } }, r).xp).toEqual([])
   })
 })
 
