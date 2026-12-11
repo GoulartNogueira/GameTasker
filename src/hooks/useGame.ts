@@ -1,3 +1,4 @@
+import { arrayMove } from '@dnd-kit/sortable'
 import confetti from 'canvas-confetti'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -11,6 +12,8 @@ import { addDays, localTime } from '@/game/time'
 import type { Effects, GameState, Task } from '@/game/types'
 
 const HISTORY_DAYS = 14
+/** Plans older than this no longer show as overdue. */
+const OVERDUE_DAYS = 90
 /** Pull from Todoist when the app regains focus, at most this often. */
 const TODOIST_PULL_EVERY = 30_000
 /** Push to Todoist this long after the last local write. */
@@ -83,8 +86,8 @@ export function useGame() {
   }, [])
 
   const reload = useCallback(async () => {
-    const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000)
-    setState(await api.loadState(localTime(since, rules.timeZone).day))
+    const today = localTime(now, rules.timeZone).day
+    setState(await api.loadState(addDays(today, -HISTORY_DAYS), addDays(today, -OVERDUE_DAYS)))
   }, [now, rules.timeZone, setState])
 
   // ---- Todoist: pull on load/focus (then push what's pending); push shortly after local writes ----
@@ -211,7 +214,8 @@ export function useGame() {
       }
       run((s) => ({ ...s, tasks: s.tasks.filter((t) => !drop.has(t.id)) }), () => api.deleteTask(id))
     },
-    complete: (id: string) => applyFx(game.completeTask(stateRef.current!, id, today, new Date(), rules), serverAction({ action: 'complete', id })),
+    /** Complete today, or on `day` (an overdue task done back then, on the past day it was planned for). */
+    complete: (id: string, day?: string) => applyFx(game.completeTask(stateRef.current!, id, day ?? today, new Date(), rules), serverAction({ action: 'complete', id, day })),
     /** Reopen a done task; the server takes back the XP it earned. */
     uncomplete: (id: string) => applyFx(game.uncompleteTask(stateRef.current!, id, {}, rules), serverAction({ action: 'uncomplete', id }), false),
     /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */
@@ -240,6 +244,15 @@ export function useGame() {
       )
     },
     skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
+    /** Reorder a day's plan: move `id` to the slot of `overId`. */
+    reorderDay(day: string, id: string, overId: string) {
+      const d = stateRef.current!.days.find((x) => x.day === day)
+      const from = d?.task_ids.indexOf(id) ?? -1
+      const to = d?.task_ids.indexOf(overId) ?? -1
+      if (!d || from < 0 || to < 0 || from === to) return
+      const next = { ...d, task_ids: arrayMove(d.task_ids, from, to) }
+      run((s) => ({ ...s, days: s.days.map((x) => (x.day === day ? next : x)) }), () => api.upsertDays([next]))
+    },
     review(doneIds: string[]) {
       const s = stateRef.current!
       const d = game.dayToReview(s.days, today)

@@ -3,7 +3,7 @@ import { completeTask, dayToReview, resolveReview, uncompleteTask } from '../../
 import { getRules } from '../../../src/game/rules.ts'
 import { localTime } from '../../../src/game/time.ts'
 import type { Day, Effects, GameState, Task } from '../../../src/game/types.ts'
-import { check, db } from './server.ts'
+import { check, db, HttpError } from './server.ts'
 
 export const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes,project,tags,priority'
 export const rules = getRules()
@@ -40,11 +40,20 @@ async function earned(uid: string, ids: string[]): Promise<Record<string, number
   return out
 }
 
-/** Complete `id` as of `at` (its local day decides the commitment and streak). */
-export async function complete(uid: string, id: string, at = new Date()): Promise<Effects> {
-  const fx = completeTask(await loadState(uid), id, dayOf(at), at, rules)
+/**
+ * Complete `id` as of `at` (its local day decides the commitment and streak), or on `day`:
+ * a past day the task was planned for (an overdue task the user did back then).
+ */
+export async function complete(uid: string, id: string, at = new Date(), day?: string): Promise<Effects> {
+  if (day && !(day < dayOf(at) && (await plannedOn(uid, id, day)))) throw new HttpError(400, 'Not planned for that day')
+  const fx = completeTask(await loadState(uid), id, day ?? dayOf(at), at, rules)
   await persist(uid, fx)
   return fx
+}
+
+async function plannedOn(uid: string, id: string, day: string): Promise<boolean> {
+  const row = check(await db.from('days').select('task_ids').eq('user_id', uid).eq('day', day).maybeSingle()) as Pick<Day, 'task_ids'> | null
+  return !!row?.task_ids.includes(id)
 }
 
 export async function uncomplete(uid: string, id: string): Promise<Effects> {

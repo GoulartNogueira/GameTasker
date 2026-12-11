@@ -191,8 +191,26 @@ export function planIndex(days: Day[], today: string): Map<string, PlanEntry> {
 }
 
 /**
- * Plan `ids` for `day` (null = unplan), removing them from any other day's plan.
- * Committed tasks never move. Returns the changed days.
+ * Overdue: open leaves whose last plan is a past day, not planned again. Task id -> that day.
+ * Past days stay as history; unplanning (planTasks with null) is what clears an overdue date.
+ */
+export function overdue(days: Day[], tasks: Task[], today: string): Map<string, string> {
+  const planned = planIndex(days, today)
+  const m = new Map<string, string>()
+  for (const d of [...days].sort((a, b) => a.day.localeCompare(b.day))) {
+    if (d.day >= today) break
+    for (const id of d.task_ids) {
+      const t = tasks.find((x) => x.id === id)
+      if (t && isLeaf(tasks, t) && !planned.has(id)) m.set(id, d.day)
+    }
+  }
+  return m
+}
+
+/**
+ * Plan `ids` for `day` (null = unplan), removing them from any other day's plan from today on;
+ * unplanning also drops them from past days (clears an overdue date). Committed tasks never move.
+ * Returns the changed days.
  */
 export function planTasks(days: Day[], ids: string[], day: string | null, today: string): Day[] {
   const locked = new Set(days.filter((d) => d.day >= today).flatMap((d) => d.task_ids.filter((id) => isCommitted(d, id))))
@@ -200,7 +218,7 @@ export function planTasks(days: Day[], ids: string[], day: string | null, today:
   if (ids.length === 0) return []
   const changed: Day[] = []
   for (const d of days) {
-    if (d.day < today || d.day === day) continue
+    if ((d.day < today && day) || d.day === day) continue
     const task_ids = d.task_ids.filter((x) => !ids.includes(x))
     if (task_ids.length !== d.task_ids.length) changed.push({ ...d, task_ids })
   }

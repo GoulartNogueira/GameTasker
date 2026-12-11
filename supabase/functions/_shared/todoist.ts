@@ -126,8 +126,23 @@ export async function sync(acct: Account, what: { pull?: boolean; push?: boolean
   }
 }
 
-const loadDays = async (uid: string, today: string) =>
-  check(await db.from('days').select('day,status,task_ids,committed_ids').eq('user_id', uid).or(`status.eq.committed,day.gte.${today}`)) as Day[]
+const DAY_COLS = 'day,status,task_ids,committed_ids'
+
+/**
+ * Active commitments and plans from today on. With `due` (task id -> Todoist due day), also the past
+ * days those tasks are planned on and the past days they're due on, so re-planning keeps them whole.
+ */
+async function loadDays(uid: string, today: string, due?: Map<string, string | null>): Promise<Day[]> {
+  const byDay = new Map<string, Day>()
+  const add = (ds: Day[]) => ds.forEach((d) => byDay.set(d.day, d))
+  add(check(await db.from('days').select(DAY_COLS).eq('user_id', uid).or(`status.eq.committed,day.gte.${today}`)) as Day[])
+  if (due?.size) {
+    await inChunks([...due.keys()], async (ids) => add(check(await db.from('days').select(DAY_COLS).eq('user_id', uid).lt('day', today).overlaps('task_ids', ids)) as Day[]))
+    const pastDues = [...new Set([...due.values()])].filter((d): d is string => !!d && d < today)
+    if (pastDues.length) add(check(await db.from('days').select(DAY_COLS).eq('user_id', uid).in('day', pastDues)) as Day[])
+  }
+  return [...byDay.values()]
+}
 
 // ---------- QuestGuide -> Todoist ----------
 
@@ -313,14 +328,14 @@ async function pullLocked(acct: Account): Promise<boolean> {
   await inChunks(deletes.map((d) => d.todoist_id), async (part) => void check(await db.from('todoist_deletions').delete().eq('user_id', uid).in('todoist_id', part)))
   changed ||= inserts.length > 0 || deletes.length > 0
 
-  // Due date -> plan. An overdue date leaves the plan alone; committed tasks never move (planTasks).
+  // Due date -> plan; an overdue date plans it on that past day (overdue). Committed tasks never move (planTasks).
   const today = dayOf(new Date())
-  let days = await loadDays(uid, today)
+  let days = await loadDays(uid, today, due)
+  const lastPast = (id: string) => days.filter((x) => x.day < today && x.task_ids.includes(id)).map((x) => x.day).sort().at(-1)
   const changedDays = new Map<string, Day>()
   const replanned: string[] = []
   for (const [id, d] of due) {
-    if (d && d < today) continue
-    if ((planIndex(days, today).get(id)?.day ?? null) === d) continue
+    if ((planIndex(days, today).get(id)?.day ?? lastPast(id) ?? null) === d) continue
     const cs = planTasks(days, [id], d, today)
     if (cs.length) replanned.push(id)
     for (const c of cs) {

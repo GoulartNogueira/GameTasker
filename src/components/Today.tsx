@@ -1,30 +1,45 @@
-import { CalendarPlus, Search } from 'lucide-react'
+import { CalendarPlus, CheckCheck, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points, searchIds } from '@/game/logic'
+import { addDays } from '@/game/time'
 import type { Day, GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { CommitGroup, PriorityGroups, ProjectGroups, TaskRow, type TreeCtx } from './TaskTree'
+import { CommitGroup, PriorityGroups, ProjectGroups, SortableList, TaskRow, type TreeCtx, useSortableRow } from './TaskTree'
 
-/** A day's tasks: the locked commitment as its own group, then the side quests. */
+/** A day's tasks: the locked commitment as its own group, then the side quests. Drag reorders within a group. */
 function DayTasks({ row, ts, ctx, note }: { row?: Day; ts: Task[]; ctx: TreeCtx; note?: React.ReactNode }) {
-  const committed = row ? ts.filter((t) => isCommitted(row, t.id)) : []
+  if (!row) return null
+  const committed = ts.filter((t) => isCommitted(row, t.id))
   const rest = ts.filter((t) => !committed.includes(t))
+  const move = (id: string, overId: string) => ctx.actions.reorderDay(row.day, id, overId)
+  const list = (xs: Task[]) => (
+    <SortableList ids={xs.map((t) => t.id)} onMove={move}>
+      {xs.map((t) => (
+        <DayItem key={t.id} task={t} ctx={ctx} />
+      ))}
+    </SortableList>
+  )
   return (
     <>
       {committed.length > 0 && (
-        <CommitGroup tasks={committed} sealed={row?.status === 'sealed'} note={note}>
-          {committed.map((t) => (
-            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
-          ))}
+        <CommitGroup tasks={committed} sealed={row.status === 'sealed'} note={note}>
+          {list(committed)}
         </CommitGroup>
       )}
-      {rest.map((t) => (
-        <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
-      ))}
+      {rest.length > 0 && list(rest)}
     </>
+  )
+}
+
+function DayItem({ task, ctx }: { task: Task; ctx: TreeCtx }) {
+  const { li, grip } = useSortableRow(task.id)
+  return (
+    <li {...li}>
+      <TaskRow task={task} ctx={ctx} grip={grip} showPath hidePlan />
+    </li>
   )
 }
 
@@ -90,6 +105,7 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
+      <Overdue ctx={ctx} />
       <DayCard day={today} game={game} state={state} ctx={ctx} onPlan={onPlan} onCommit={onCommit} />
       <DayCard day={tomorrow} game={game} state={state} ctx={ctx} onPlan={onPlan} onCommit={onCommit} />
 
@@ -127,6 +143,51 @@ export function Today({ game, state, ctx, onPlan, onCommit }: { game: Game; stat
         </details>
       )}
     </main>
+  )
+}
+
+/** Overdue tasks first, nudging to give them a new day. Did it back then? Tick it on that day. */
+function Overdue({ ctx }: { ctx: TreeCtx }) {
+  const { today, tasks, actions } = ctx
+  const late = tasks
+    .filter((t) => isOpen(t) && (ctx.plans.get(t.id)?.day ?? today) < today)
+    .sort((a, b) => ctx.plans.get(a.id)!.day.localeCompare(ctx.plans.get(b.id)!.day) || a.position - b.position)
+  if (late.length === 0) return null
+  const ids = late.map((t) => t.id)
+  return (
+    <section className="rounded-xl border-2 border-red-300 p-3 dark:border-red-900">
+      <h2 className="flex items-center gap-2 font-bold">
+        Overdue <span className="text-sm font-normal text-muted-foreground">({late.length})</span>
+      </h2>
+      <p className="text-xs text-muted-foreground">Give them a new day, or tap a quest for more options.</p>
+      <ul className="mt-1 flex flex-col">
+        {late.map((t) => {
+          const day = ctx.plans.get(t.id)!.day
+          return (
+            <li key={t.id}>
+              <TaskRow
+                task={t}
+                ctx={ctx}
+                showPath
+                extra={
+                  <Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground" title={`Mark done on ${dayLabel(day, today)}, the day it was planned`} onClick={() => actions.complete(t.id, day)}>
+                    <CheckCheck /> Done then
+                  </Button>
+                }
+              />
+            </li>
+          )
+        })}
+      </ul>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" onClick={() => actions.plan(ids, today)}>
+          <CalendarPlus /> All to today
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => actions.plan(ids, addDays(today, 1))}>
+          All to tomorrow
+        </Button>
+      </div>
+    </section>
   )
 }
 

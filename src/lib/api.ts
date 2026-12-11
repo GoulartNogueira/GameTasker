@@ -10,11 +10,11 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
   return res.data
 }
 
-/** Loads open tasks plus recent history (enough for Today and Review). */
-export async function loadState(sinceDay: string): Promise<GameState> {
+/** Loads open tasks plus recent history (enough for Today and Review); days from `daysSince` (overdue plans). */
+export async function loadState(sinceDay: string, daysSince: string): Promise<GameState> {
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),
-    supabase.from('days').select(DAY_COLS).or(`status.eq.committed,day.gte.${sinceDay}`),
+    supabase.from('days').select(DAY_COLS).or(`status.eq.committed,day.gte.${daysSince}`),
     supabase.from('xp_totals').select('xp').maybeSingle(),
     supabase.from('profiles').select('streak').maybeSingle(),
   ])
@@ -69,7 +69,7 @@ async function invoke<T>(name: string, body: object = {}): Promise<T> {
   return data as T
 }
 
-export type GameAction = { action: 'complete' | 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] }
+export type GameAction = { action: 'complete'; id: string; day?: string } | { action: 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] }
 
 /** Runs an XP-earning action on the server; returns the authoritative totals. */
 export const gameAction = (a: GameAction) => invoke<{ xp: number; streak: number }>('game', a)

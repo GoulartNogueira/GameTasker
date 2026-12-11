@@ -18,6 +18,7 @@ import {
   planTasks,
   subtreePoints,
   resolveReview,
+  overdue,
   searchIds,
   streakMultiplier,
   uncompleteTask,
@@ -189,6 +190,29 @@ describe('review', () => {
     expect(next.xp).toBeGreaterThan(500)
     expect(next.tasks.find((t) => t.id === 'b')!.position).toBeLessThan(0)
     expect(next.tasks.find((t) => t.id === 'a')!.done_day).toBe(D)
+  })
+})
+
+describe('overdue', () => {
+  const T = '2026-12-03'
+  const tasks = [task('a'), task('b'), task('c'), task('d', { done_at: now.toISOString(), done_day: '2026-12-02' })]
+  const days: Day[] = [
+    { day: '2026-12-01', status: 'planned', task_ids: ['a', 'b'], committed_ids: [] },
+    { day: '2026-12-02', status: 'broken', task_ids: ['a', 'c', 'd'], committed_ids: ['a'] },
+    { day: T, status: 'planned', task_ids: ['c'], committed_ids: [] },
+  ]
+
+  it('open tasks whose last plan is past and not planned again; latest day wins', () => {
+    expect(Object.fromEntries(overdue(days, tasks, T))).toEqual({ a: '2026-12-02', b: '2026-12-01' })
+  })
+
+  it('unplanning clears the overdue date; planning again keeps past days as history', () => {
+    const unplanned = planTasks(days, ['a'], null, T)
+    expect(unplanned.map((d) => [d.day, d.task_ids])).toEqual([
+      ['2026-12-01', ['b']],
+      ['2026-12-02', ['c', 'd']],
+    ])
+    expect(planTasks(days, ['a'], '2026-12-04', T).map((d) => d.day)).toEqual(['2026-12-04'])
   })
 })
 

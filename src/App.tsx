@@ -12,7 +12,7 @@ import { Login } from '@/components/Login'
 import { Review } from '@/components/Review'
 import { Today } from '@/components/Today'
 import { Toaster } from '@/components/ui/sonner'
-import { dayToReview, planIndex } from '@/game/logic'
+import { dayToReview, overdue, planIndex } from '@/game/logic'
 import { useGame } from '@/hooks/useGame'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
@@ -41,7 +41,9 @@ function Game() {
   const [commitDay, setCommitDay] = useState<string | null>(null)
   if (!state) return <p className="p-8 text-center text-muted-foreground">Loading…</p>
   const review = dayToReview(state.days, today)
-  const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, days: state.days, plans: planIndex(state.days, today), openTask: setOpenId, actions: game.actions }
+  // Overdue tasks count as planned (on their past day) until done, planned again or unplanned.
+  const plans = new Map([...[...overdue(state.days, state.tasks, today)].map(([id, day]) => [id, { day, committed: false }] as const), ...planIndex(state.days, today)])
+  const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, days: state.days, plans, openTask: setOpenId, actions: game.actions }
   const [page, param] = hash.split('/')
   const planDay = /^\d{4}-\d{2}-\d{2}$/.test(param ?? '') ? param : today
   const tabs = [
