@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AddButton } from '@/components/AddSheet'
+import { Celebrations } from '@/components/Celebrations'
 import { CommitSheet } from '@/components/CommitSheet'
 import { Plan } from '@/components/Plan'
 import { TaskSheet } from '@/components/TaskSheet'
@@ -85,6 +86,7 @@ function Game() {
       )}
       <TaskSheet id={openId} ctx={ctx} onClose={() => setOpenId(null)} />
       <CommitSheet day={commitDay} game={game} ctx={ctx} onClose={() => setCommitDay(null)} />
+      <Celebrations />
     </>
   )
 }

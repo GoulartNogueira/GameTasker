@@ -1,6 +1,8 @@
 import confetti from 'canvas-confetti'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import * as fxq from '@/lib/fx'
+import { sfx } from '@/lib/sfx'
 import * as api from '@/lib/api'
 import * as game from '@/game/logic'
 import type { Priority } from '@/game/capture'
@@ -37,19 +39,35 @@ function useClock() {
   return now
 }
 
+/** Immediate feedback for XP gains: chip flies to the bar; seal opens the chest; level-up follows. */
 function celebrate(fx: Effects, before: GameState, after: GameState) {
   const r = getRules()
-  for (const e of fx.xp) {
-    const label = e.reason === 'seal' ? '🏆 Day sealed!' : e.reason === 'quest' ? '🗺️ Quest complete!' : '⚔️'
-    toast.success(`+${e.amount} XP ${label}`, { duration: 2000 })
+  const sealed = fx.day?.status === 'sealed' ? fx.day : undefined
+  if (sealed) {
+    // Loot = what the whole commitment earned (tasks finished earlier included) + bonuses from this action.
+    const gained = new Map(fx.xp.filter((e) => e.task_id).map((e) => [e.task_id!, e.amount]))
+    const loot = sealed.committed_ids.flatMap((id) => {
+      const t = after.tasks.find((x) => x.id === id)
+      if (!t) return []
+      const amount = gained.get(id) ?? game.withStreak((t.size ? r.sizes[t.size].xp : 0) * r.commitMultiplier, before.streak, r)
+      return [{ label: t.title, amount }]
+    })
+    for (const e of fx.xp) {
+      if (e.reason === 'quest') loot.push({ label: `🗺️ ${after.tasks.find((t) => t.id === e.task_id)?.title ?? 'Quest'}`, amount: e.amount })
+      if (e.reason === 'seal') loot.push({ label: '🏆 Seal bonus', amount: e.amount })
+    }
+    fxq.celebrate({ kind: 'seal', loot, streak: after.streak })
+  } else {
+    const quest = fx.xp.some((e) => e.reason === 'quest')
+    const total = fx.xp.reduce((sum, e) => sum + e.amount, 0)
+    if (total > 0) fxq.flyXp(total, quest ? '🗺️' : '')
+    if (quest) sfx.quest()
+    else sfx.coin()
+    confetti({ particleCount: quest ? 60 : 25, spread: 60, startVelocity: 25, origin: { y: 0.8 }, disableForReducedMotion: true })
   }
-  const big = fx.day?.status === 'sealed'
-  confetti({ particleCount: big ? 200 : 40, spread: big ? 120 : 60, origin: { y: big ? 0.6 : 0.8 }, disableForReducedMotion: true })
   const lvl = game.levelInfo(after.xp, r).level
-  if (lvl > game.levelInfo(before.xp, r).level) {
-    toast(`⬆️ Level ${lvl}!`, { duration: 4000 })
-    confetti({ particleCount: 300, spread: 160, disableForReducedMotion: true })
-  }
+  // After the bar has filled (or the chest is dismissed: the queue shows one at a time).
+  if (lvl > game.levelInfo(before.xp, r).level) setTimeout(() => fxq.celebrate({ kind: 'level', level: lvl }), sealed ? 0 : fxq.FLY_MS + 700)
 }
 
 export function useGame() {
@@ -202,7 +220,9 @@ export function useGame() {
       const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
       applyFx(game.commit(ids, day, s.days.find((d) => d.day === day)?.task_ids))
-      toast('🔒 Committed! Done tasks earn ×' + rules.commitMultiplier)
+      const keys = s.tasks.filter((t) => ids.includes(t.id))
+      const maxXp = keys.reduce((sum, t) => sum + game.withStreak((t.size ? rules.sizes[t.size].xp : 0) * rules.commitMultiplier, s.streak, rules), 0) + game.withStreak(rules.sealBonus, s.streak, rules)
+      fxq.celebrate({ kind: 'commit', keys: keys.map((t) => ({ size: t.size, priority: t.priority })), maxXp, tomorrow: day !== today })
     },
     /** Plan tasks (a parent plans all its open leaves) for `day`, or unplan with null. */
     plan(ids: string[], day: string | null) {
