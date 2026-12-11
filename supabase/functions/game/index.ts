@@ -7,7 +7,7 @@ serve(async (req) => {
   const body = await req.json()
   if (body.action === 'complete') await complete(uid, body.id)
   else if (body.action === 'uncomplete') await uncomplete(uid, body.id)
-  else if (body.action === 'review') await review(uid, body.doneIds ?? [])
+  else if (body.action === 'review') await review(uid, body.done ?? (body.doneIds ?? []).map((id: string) => ({ id })))
   else throw new HttpError(400, 'Unknown action')
   return json(await totals(uid))
 })

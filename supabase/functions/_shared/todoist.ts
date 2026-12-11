@@ -1,11 +1,14 @@
 // Todoist API v1 client and the two sync directions. Sync is best-effort: anything missed is
 // caught by the next pull (app load, webhook) or push (next write, app load).
 import { planIndex, planTasks } from '../../../src/game/logic.ts'
+import { addDays } from '../../../src/game/time.ts'
 import type { Day } from '../../../src/game/types.ts'
 import { complete, dayOf, TASK_COLS, uncomplete } from './game.ts'
 import { type Command, diff, fromItem, type Item, type LinkedTask, parentsFirst, pushCommands, snapshotOf, dueDay } from './mapping.ts'
 import { check, db } from './server.ts'
 
+/** How far back a sorted-out day still clears an overdue Todoist date. */
+const REVIEWED_DAYS = 30
 const API = Deno.env.get('TODOIST_API_URL') ?? 'https://api.todoist.com'
 export const CLIENT_ID = Deno.env.get('TODOIST_CLIENT_ID') ?? ''
 const CLIENT_SECRET = Deno.env.get('TODOIST_CLIENT_SECRET') ?? ''
@@ -135,11 +138,14 @@ const loadDays = async (uid: string, today: string) =>
 async function pushLocked(acct: Account) {
   const uid = acct.user_id
   const today = dayOf(new Date())
-  const [pendingRes, delsRes, days] = await Promise.all([
+  const [pendingRes, delsRes, days, reviewedRes] = await Promise.all([
     db.from('tasks').select(`${TASK_COLS},todoist_id,todoist,updated_at`).eq('user_id', uid).eq('todoist_pending', true),
     db.from('todoist_deletions').select('todoist_id').eq('user_id', uid),
     loadDays(uid, today),
+    // Past days sorted out in Loose ends: a task left unplanned there loses its overdue date.
+    db.from('days').select('day,task_ids').eq('user_id', uid).eq('reviewed', true).lt('day', today).gte('day', addDays(today, -REVIEWED_DAYS)),
   ])
+  const reviewed = check(reviewedRes) as Pick<Day, 'day' | 'task_ids'>[]
   const pending = check(pendingRes) as (LinkedTask & { updated_at: string })[]
   const dels = check(delsRes)
   if (!pending.length && !dels.length) return
@@ -170,7 +176,9 @@ async function pushLocked(acct: Account) {
   const work = parentsFirst(pending, (t) => t.id, (t) => t.parent_id).map((t) => {
     const p = t.parent_id
     const parentId = p ? (todoistIdOf.get(p) ?? (willAdd.has(p) ? p : null)) : null
-    const ctx = { parentId, projectId: (t.project && projectId.get(t.project)) || acct.inbox_id!, plannedDay: plans.get(t.id)?.day ?? null, committed: committed.has(t.id), today }
+    const due = dueDay(t.todoist?.due ?? null)
+    const dropOverdue = reviewed.some((d) => d.day === due && d.task_ids.includes(t.id))
+    const ctx = { parentId, projectId: (t.project && projectId.get(t.project)) || acct.inbox_id!, plannedDay: plans.get(t.id)?.day ?? null, committed: committed.has(t.id), today, dropOverdue }
     return { t, ...pushCommands(t, ctx, () => crypto.randomUUID()) }
   })
   const deletes: Command[] = dels.map((d) => ({ type: 'item_delete', uuid: crypto.randomUUID(), args: { id: d.todoist_id } }))

@@ -176,46 +176,62 @@ function visible(ctx: TreeCtx, t: Task): boolean {
   return leaves.length === 0 || leaves.some((l) => !ctx.plans.has(l.id))
 }
 
-/** Sortable list of open siblings; drag only reorders within the same parent. */
-export function TaskList({ parentId, ctx, only }: { parentId: string | null; ctx: TreeCtx; only?: (t: Task) => boolean }) {
-  const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t) && (!only || only(t)))
+/** Drag-to-reorder list: `onMove(id, overId)` when an item is dropped on another's slot. Items use useSortableRow. */
+export function SortableList({ ids, onMove, children }: { ids: string[]; onMove: (id: string, overId: string) => void; children: React.ReactNode }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) ctx.actions.reorder(String(active.id), String(over.id))
+    if (over && active.id !== over.id) onMove(String(active.id), String(over.id))
   }
-  if (items.length === 0) return null
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={items.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-        <ul className="flex flex-col">
-          {items.map((t) => (
-            <TaskNode key={t.id} task={t} ctx={ctx} />
-          ))}
-        </ul>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <ul className="flex flex-col">{children}</ul>
       </SortableContext>
     </DndContext>
   )
 }
 
+/** Props for a SortableList item's <li>, and its drag handle. */
+export function useSortableRow(id: string) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return {
+    li: { ref: setNodeRef, style: { transform: CSS.Translate.toString(transform), transition }, className: cn(isDragging && 'relative z-20 opacity-80') },
+    grip: (
+      <button ref={setActivatorNodeRef} {...attributes} {...listeners} className="touch-none p-1 text-muted-foreground/60" aria-label="Drag to reorder">
+        <GripVertical className="size-4" />
+      </button>
+    ),
+  }
+}
+
+/** Sortable list of open siblings; drag only reorders within the same parent. */
+export function TaskList({ parentId, ctx, only }: { parentId: string | null; ctx: TreeCtx; only?: (t: Task) => boolean }) {
+  const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t) && (!only || only(t)))
+  if (items.length === 0) return null
+  return (
+    <SortableList ids={items.map((t) => t.id)} onMove={ctx.actions.reorder}>
+      {items.map((t) => (
+        <TaskNode key={t.id} task={t} ctx={ctx} />
+      ))}
+    </SortableList>
+  )
+}
+
 function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: task.id })
+  const { li, grip } = useSortableRow(task.id)
   const [expanded, setExpanded] = useState(true)
   const leaf = isLeaf(ctx.tasks, task)
 
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(isDragging && 'relative z-20 opacity-80')}>
+    <li {...li}>
       <TaskRow
         task={task}
         ctx={ctx}
-        grip={
-          <button ref={setActivatorNodeRef} {...attributes} {...listeners} className="touch-none p-1 text-muted-foreground/60" aria-label="Drag to reorder">
-            <GripVertical className="size-4" />
-          </button>
-        }
+        grip={grip}
         toggle={
           leaf ? undefined : (
             <button className="flex size-5 items-center justify-center" onClick={() => setExpanded(!expanded)} aria-label={expanded ? 'Collapse' : 'Expand'}>

@@ -211,6 +211,35 @@ export function planTasks(days: Day[], ids: string[], day: string | null, today:
   return changed
 }
 
+/** An open task left over from a past day: planned there, not done, not planned again. */
+export interface Leftover {
+  task: Task
+  /** Last past day it was planned for (the commitment's day, if committed). */
+  day: string
+  committed: boolean
+}
+
+/**
+ * Loose ends to sort out: open leaves planned on past days not reviewed yet and not planned again,
+ * plus the open tasks of the unresolved commitment (those always show, even if planned again).
+ */
+export function leftovers(days: Day[], tasks: Task[], today: string): Leftover[] {
+  const plans = planIndex(days, today)
+  const review = dayToReview(days, today)
+  const out = new Map<string, Leftover>()
+  const past = days.filter((d) => d.day < today && (!d.reviewed || d === review)).sort((a, b) => a.day.localeCompare(b.day))
+  for (const d of past) {
+    for (const id of d.task_ids) {
+      const task = tasks.find((t) => t.id === id)
+      if (!task || !isOpen(task) || !isLeaf(tasks, task)) continue
+      const committed = d === review && d.committed_ids.includes(id)
+      if (!committed && (d.reviewed || plans.has(id) || out.get(id)?.committed)) continue
+      out.set(id, { task, day: d.day, committed })
+    }
+  }
+  return [...out.values()].sort((a, b) => Number(b.committed) - Number(a.committed) || a.day.localeCompare(b.day))
+}
+
 /** Skip today's commitment; the plan stays (as side quests). */
 export function skip(today: string, current?: Day): Effects {
   return { taskPatches: [], xp: [], day: { day: today, status: 'skipped', task_ids: current?.task_ids ?? [], committed_ids: [] } }
@@ -352,11 +381,14 @@ export function uncompleteTask(s: GameState, id: string, earned: Record<string, 
 }
 
 /**
- * Resolve a previous day's commitment. `doneIds` = tasks the user says were
+ * Resolve a previous day's commitment (if any). `doneIds` = committed tasks the user says were
  * done that day (forgot to tick); the rest go to the top of their sibling list.
+ * `others` = other leftovers done on the past day they were planned for.
  */
-export function resolveReview(s: GameState, day: Day, doneIds: string[], now: Date, r: Rules): Effects {
+export function resolveReview(s: GameState, day: Day | undefined, doneIds: string[], now: Date, r: Rules, others: { id: string; day: string }[] = []): Effects {
   const d = new Draft(s, r, now.toISOString())
+  for (const o of others) if (!day?.committed_ids.includes(o.id) && d.tasks.some((t) => t.id === o.id && isOpen(t))) d.complete(o.id, o.day)
+  if (!day) return d.fx
   const open = day.committed_ids.filter((id) => s.tasks.some((t) => t.id === id && isOpen(t)))
   for (const id of open) if (doneIds.includes(id)) d.complete(id, day.day)
   if (d.days.find((x) => x.day === day.day)?.status === 'committed') {

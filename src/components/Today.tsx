@@ -6,25 +6,39 @@ import { canCommit, dayTasks, isCommitted, isOpen, phase as getPhase, points, se
 import type { Day, GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
-import { CommitGroup, PriorityGroups, ProjectGroups, TaskRow, type TreeCtx } from './TaskTree'
+import { CommitGroup, PriorityGroups, ProjectGroups, SortableList, TaskRow, type TreeCtx, useSortableRow } from './TaskTree'
 
-/** A day's tasks: the locked commitment as its own group, then the side quests. */
+/** A day's tasks: the locked commitment as its own group, then the side quests. Drag reorders within a group. */
 function DayTasks({ row, ts, ctx, note }: { row?: Day; ts: Task[]; ctx: TreeCtx; note?: React.ReactNode }) {
-  const committed = row ? ts.filter((t) => isCommitted(row, t.id)) : []
+  if (!row) return null
+  const committed = ts.filter((t) => isCommitted(row, t.id))
   const rest = ts.filter((t) => !committed.includes(t))
+  const move = (id: string, overId: string) => ctx.actions.reorderDay(row.day, id, overId)
+  const list = (xs: Task[]) => (
+    <SortableList ids={xs.map((t) => t.id)} onMove={move}>
+      {xs.map((t) => (
+        <DayItem key={t.id} task={t} ctx={ctx} />
+      ))}
+    </SortableList>
+  )
   return (
     <>
       {committed.length > 0 && (
-        <CommitGroup tasks={committed} sealed={row?.status === 'sealed'} note={note}>
-          {committed.map((t) => (
-            <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
-          ))}
+        <CommitGroup tasks={committed} sealed={row.status === 'sealed'} note={note}>
+          {list(committed)}
         </CommitGroup>
       )}
-      {rest.map((t) => (
-        <TaskRow key={t.id} task={t} ctx={ctx} showPath hidePlan />
-      ))}
+      {rest.length > 0 && list(rest)}
     </>
+  )
+}
+
+function DayItem({ task, ctx }: { task: Task; ctx: TreeCtx }) {
+  const { li, grip } = useSortableRow(task.id)
+  return (
+    <li {...li}>
+      <TaskRow task={task} ctx={ctx} grip={grip} showPath hidePlan />
+    </li>
   )
 }
 

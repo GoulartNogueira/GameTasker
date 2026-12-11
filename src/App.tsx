@@ -9,10 +9,10 @@ import { TaskSheet } from '@/components/TaskSheet'
 import type { TreeCtx } from '@/components/TaskTree'
 import { Header } from '@/components/Header'
 import { Login } from '@/components/Login'
-import { Review } from '@/components/Review'
+import { LookBack } from '@/components/Review'
 import { Today } from '@/components/Today'
 import { Toaster } from '@/components/ui/sonner'
-import { dayToReview, planIndex } from '@/game/logic'
+import { dayToReview, leftovers, planIndex } from '@/game/logic'
 import { useGame } from '@/hooks/useGame'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
@@ -40,7 +40,9 @@ function Game() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [commitDay, setCommitDay] = useState<string | null>(null)
   if (!state) return <p className="p-8 text-center text-muted-foreground">Loading…</p>
-  const review = dayToReview(state.days, today)
+  const commitment = dayToReview(state.days, today)
+  const loose = leftovers(state.days, state.tasks, today)
+  const review = !!commitment || loose.length > 0
   const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, days: state.days, plans: planIndex(state.days, today), openTask: setOpenId, actions: game.actions }
   const [page, param] = hash.split('/')
   const planDay = /^\d{4}-\d{2}-\d{2}$/.test(param ?? '') ? param : today
@@ -52,7 +54,7 @@ function Game() {
     <>
       <Header xp={state.xp} streak={state.streak} rules={game.rules} />
       {review ? (
-        <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} />
+        <LookBack key={commitment?.day ?? today} items={loose} today={today} commitment={!!commitment} onResolve={game.actions.lookBack} />
       ) : page === 'plan' ? (
         <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} onCommit={setCommitDay} />
       ) : (

@@ -1,3 +1,4 @@
+import { arrayMove } from '@dnd-kit/sortable'
 import confetti from 'canvas-confetti'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -240,10 +241,27 @@ export function useGame() {
       )
     },
     skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
-    review(doneIds: string[]) {
+    /** Reorder a day's plan: move `id` to the slot of `overId`. */
+    reorderDay(day: string, id: string, overId: string) {
+      const d = stateRef.current!.days.find((x) => x.day === day)
+      const from = d?.task_ids.indexOf(id) ?? -1
+      const to = d?.task_ids.indexOf(overId) ?? -1
+      if (!d || from < 0 || to < 0 || from === to) return
+      const next = { ...d, task_ids: arrayMove(d.task_ids, from, to) }
+      run((s) => ({ ...s, days: s.days.map((x) => (x.day === day ? next : x)) }), () => api.upsertDays([next]))
+    },
+    /** Sort out loose ends: done (on the day they were planned), planned again; the rest stay unplanned. */
+    lookBack(done: game.Leftover[], replan: { id: string; day: string }[]) {
       const s = stateRef.current!
-      const d = game.dayToReview(s.days, today)
-      if (d) applyFx(game.resolveReview(s, d, doneIds, new Date(), rules), serverAction({ action: 'review', doneIds }))
+      const review = game.dayToReview(s.days, today)
+      const doneIds = done.map((l) => ({ id: l.task.id, day: l.day }))
+      if (done.length || review) {
+        const committed = review ? done.filter((l) => l.committed).map((l) => l.task.id) : []
+        applyFx(game.resolveReview(s, review, committed, new Date(), rules, doneIds), serverAction({ action: 'review', done: doneIds }))
+      }
+      for (const day of new Set(replan.map((x) => x.day))) actions.plan(replan.filter((x) => x.day === day).map((x) => x.id), day)
+      const past = s.days.filter((d) => d.day < today && !d.reviewed).map((d) => d.day)
+      run((s) => ({ ...s, days: s.days.map((d) => (past.includes(d.day) ? { ...d, reviewed: true } : d)) }), () => api.markReviewed(past))
     },
   }
 

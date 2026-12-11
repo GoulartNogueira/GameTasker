@@ -3,7 +3,10 @@ import type { Day, Effects, GameState, Task } from '@/game/types'
 import { supabase } from './supabase'
 
 const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes,project,tags,priority'
-const DAY_COLS = 'day,status,task_ids,committed_ids'
+const DAY_COLS = 'day,status,task_ids,committed_ids,reviewed'
+
+/** Plans and commitments never change `reviewed` (see markReviewed). */
+const dayRow = ({ reviewed: _, ...d }: Day) => d
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -49,7 +52,12 @@ export async function loadHistory(from: string, to: string): Promise<{ days: Day
 }
 
 export async function upsertDays(days: Day[]) {
-  if (days.length) check(await supabase.from('days').upsert(days))
+  if (days.length) check(await supabase.from('days').upsert(days.map(dayRow)))
+}
+
+/** Loose ends sorted out for these past days. Only this column, so it never races a commitment's resolution. */
+export async function markReviewed(days: string[]) {
+  if (days.length) check(await supabase.from('days').update({ reviewed: true }).in('day', days))
 }
 
 /** Effects without XP (commit, skip). XP and streak are written only by the `game` function. */
@@ -57,7 +65,7 @@ export async function persistEffects(fx: Effects) {
   const merged = new Map<string, Partial<Task>>()
   for (const p of fx.taskPatches) merged.set(p.id, { ...merged.get(p.id), ...p.patch })
   await Promise.all([...merged].map(([id, patch]) => updateTask(id, patch)))
-  if (fx.day) check(await supabase.from('days').upsert(fx.day))
+  if (fx.day) check(await supabase.from('days').upsert(dayRow(fx.day)))
 }
 
 async function invoke<T>(name: string, body: object = {}): Promise<T> {
@@ -69,7 +77,7 @@ async function invoke<T>(name: string, body: object = {}): Promise<T> {
   return data as T
 }
 
-export type GameAction = { action: 'complete' | 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] }
+export type GameAction = { action: 'complete' | 'uncomplete'; id: string } | { action: 'review'; done: { id: string; day: string }[] }
 
 /** Runs an XP-earning action on the server; returns the authoritative totals. */
 export const gameAction = (a: GameAction) => invoke<{ xp: number; streak: number }>('game', a)

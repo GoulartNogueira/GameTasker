@@ -62,6 +62,7 @@ describe('due date', () => {
     expect(dueChange(null, { date: '2026-12-11' }, T)).toBeNull()
     expect(dueChange('2026-12-11', { date: '2026-12-11T09:00:00' }, T)).toBeUndefined() // keeps the time
     expect(dueChange(null, { date: '2026-12-01' }, T)).toBeUndefined() // overdue stays
+    expect(dueChange(null, { date: '2026-12-01' }, T, true)).toBeNull() // …unless sent to Someday in Loose ends
     expect(dueChange('2026-12-12', { date: '2026-12-11', is_recurring: true }, T)).toBeUndefined()
   })
 })

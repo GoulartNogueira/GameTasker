@@ -54,10 +54,24 @@ export async function uncomplete(uid: string, id: string): Promise<Effects> {
   return fx
 }
 
-export async function review(uid: string, doneIds: string[]): Promise<Effects> {
+/**
+ * Look back: `done` = leftovers the user says were done on the past day they were planned for.
+ * Each must be in that day's plan; committed ones of the unresolved commitment also resolve it.
+ */
+export async function review(uid: string, done: { id: string; day?: string }[]): Promise<Effects> {
+  const today = dayOf(new Date())
   const s = await loadState(uid)
-  const d = dayToReview(s.days, dayOf(new Date()))
-  const fx = d ? resolveReview(s, d, doneIds, new Date(), rules) : { taskPatches: [], xp: [] }
+  const d = dayToReview(s.days, today)
+  // No day = the unresolved commitment's (older clients sent only ids).
+  const items = done.flatMap((x) => {
+    const day = x.day ?? d?.day
+    return day && day < today ? [{ id: x.id, day }] : []
+  })
+  const asked = [...new Set(items.map((x) => x.day))]
+  const plans = asked.length ? (check(await db.from('days').select('day,task_ids').eq('user_id', uid).in('day', asked)) as Pick<Day, 'day' | 'task_ids'>[]) : []
+  const valid = items.filter((x) => plans.some((p) => p.day === x.day && p.task_ids.includes(x.id)))
+  const committedDone = d ? valid.filter((x) => d.committed_ids.includes(x.id)).map((x) => x.id) : []
+  const fx = resolveReview(s, d, committedDone, new Date(), rules, valid)
   await persist(uid, fx)
   return fx
 }
