@@ -29,7 +29,7 @@ function useShownXp(xp: number) {
   return shown
 }
 
-export function Header({ xp, streak, rules }: { xp: number; streak: number; rules: Rules }) {
+export function Header({ xp, streak, coins, rules, onHero }: { xp: number; streak: number; coins: number; rules: Rules; onHero: () => void }) {
   const shown = useShownXp(xp)
   const { level, into, needed } = levelInfo(shown, rules)
   const mult = streakMultiplier(streak, rules)
@@ -44,7 +44,12 @@ export function Header({ xp, streak, rules }: { xp: number; streak: number; rule
     <header className="sticky top-0 z-10 border-b bg-background/95 px-4 py-2 backdrop-blur">
       <div className="flex items-center justify-between text-sm font-semibold">
         <span className="flex items-center gap-2">
-          <span className="rounded-md bg-gradient-to-br from-amber-400 to-orange-500 px-1.5 text-white shadow-sm">Lv {level}</span>
+          <button className="rounded-md bg-gradient-to-br from-amber-400 to-orange-500 px-1.5 text-white shadow-sm" onClick={onHero} title="Hero: skills, stats, shop">
+            Lv {level}
+          </button>
+          <button className="text-xs tabular-nums" onClick={onHero} title="Coins: spend them in the Hero shop">
+            🪙 {coins}
+          </button>
           <button
             className="text-muted-foreground"
             aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}

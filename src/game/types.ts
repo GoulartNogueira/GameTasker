@@ -1,4 +1,5 @@
 import type { Priority } from './capture.ts'
+import type { Build } from './progression.ts'
 import type { Size } from './rules.ts'
 
 export interface Task {
@@ -36,13 +37,15 @@ export interface PlanEntry {
   committed: boolean
 }
 
-export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete'
+export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete' | 'buy' | 'sell' | 'shield'
 
 export interface XpEvent {
   day: string
   amount: number
   reason: XpReason
   task_id: string | null
+  /** Coins gained (or spent, negative) with this event. */
+  coins?: number
 }
 
 /** Points of a past (or current) day. Committed = locked promise; done = all sized leaves finished that day. */
@@ -59,6 +62,8 @@ export interface GameState {
   days: Day[]
   xp: number
   streak: number
+  coins: number
+  build: Build
 }
 
 /** Changes produced by a game action; applied locally and persisted. */
@@ -67,4 +72,5 @@ export interface Effects {
   xp: XpEvent[]
   day?: Day
   streak?: number
+  build?: Build
 }

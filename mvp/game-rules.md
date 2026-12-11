@@ -1,6 +1,6 @@
 # Game Rules
 
-All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules()`, so upgrades/classes can change them later without touching game logic. Values marked ❓ are first guesses.
+All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules(build)`, so skills, stats and gear change them without touching game logic. Values marked ❓ are first guesses.
 
 ## Tasks
 - Infinite subtask nesting. Only **leaf** tasks (no open children) have a size, can be committed and earn task XP.
@@ -53,7 +53,7 @@ stateDiagram-v2
 - Pick leaf tasks from the day's plan; points sum ≤ capacity.
 - After committing, the picked list is locked. Any other task done that day is a "side quest" (base XP).
 - Committed task done → base × commit multiplier. All done → seal bonus + streak +1.
-- Every XP gain × streak multiplier (rounded).
+- Every XP gain × streak multiplier × XP multiplier (rounded).
 
 ## Review (next app open)
 For each committed task left undone from a previous day, user answers:
@@ -66,7 +66,47 @@ Skipped commitment: no penalty, no bonuses.
 ## Level
 Level n → n+1 costs `100 × n` XP. Header always shows level, XP bar, streak 🔥.
 
-## Progression (post-MVP)
-- **Upgrades** raise parameters: capacity, commit multiplier, earlier-commit bonus, streak cap.
-- **Classes** fit organization styles and unlock skills, e.g. weekly streak shield, drop a committed task.
-- ❓ Currency for upgrades (gold, level unlocks, or both).
+## Progression (experimental)
+Catalog and validation in `src/game/progression.ts`; `getRules(build)` folds the player's build into the rules, on client and server alike. **Everything is reversible** for balance testing: unlearn, respec, sell at full refund (`sellRefund = 1`).
+
+```mermaid
+flowchart LR
+  L[Level up] -->|+1 point| P[Skill points]
+  P --> S[Stats]
+  P --> K[Skill tree]
+  T[Task done] -->|coins| C[Coins]
+  Q[Commitment sealed] -->|chest coins| C
+  C --> Shop --> G[Gear] -->|adds| S
+  Shop --> X[Streak Shield]
+  S --> R[getRules]
+  K --> R
+```
+
+### Skill points
+One per level above 1 (`level − 1 + bonusPoints`). Spent on stat points or skill ranks, 1 point each.
+
+### Stats (max 10 points each; gear adds on top)
+| Stat | Per point |
+|---|---|
+| 🧠 Focus | +3% XP |
+| 🍀 Luck | +8% coins |
+| 🛡️ Grit | +1 daily capacity |
+| ⚡ Drive | +0.1 commit multiplier |
+
+### Skill tree (a child needs ≥1 rank in its parent)
+| Branch | Skill (per rank, max) |
+|---|---|
+| ⛓️ Oath | Iron Oath +0.25 commit mult (4) → Golden Seal +10 seal XP (3), Broad Shoulders +2 capacity (3) → Night Owl +1 h commit cutoff (3) |
+| 🔥 Flame | Kindling +0.02 streak step (3) → Bonfire +0.25 streak cap (4) → Phoenix +5% XP (2) |
+| 🗺️ Explorer | Cartographer +10 quest XP (3) → Small Wins +4 XP on S (3), Big Game +20 XP on L (3) |
+| 💰 Fortune | Deep Pockets +15% coins (3) → Chest Master +50% chest coins (2), Haggler −10% prices (2, prices ≥ ×0.5) |
+
+### Coins ❓
+- **Task**: `size coins (S 2 / M 5 / L 12) × priority (p1 ×2, p2 ×1.5, p3 ×1.25, p4 ×1) × roll 0.5–1.5 × coin multiplier`, min 1. Quest (parent auto-complete): +5.
+- **Chest** (seal): `(10 + base coins of every committed task) × roll 0.75–1.25 × chest mult × coin mult`. Bigger/more important commitments → bigger chest.
+- The roll is a hash of `task id + day` (chest: day), so client and server agree and re-completing the same day can't re-roll.
+- Un-complete takes back the coins too (balance may go negative if they were spent).
+
+### Shop
+- **Gear**: 4 slots (head, body, weapon, trinket), 3 tiers each (40–800 🪙), adds stats while equipped.
+- **Streak Shield** (150 🪙, stack 3): used up automatically when a commitment breaks with streak > 0; the streak stays. Scarce on purpose: it weakens the pre-commitment bet.

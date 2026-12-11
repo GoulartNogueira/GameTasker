@@ -1,13 +1,14 @@
 import { arrayMove } from '@dnd-kit/sortable'
 import confetti from 'canvas-confetti'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as fxq from '@/lib/fx'
 import { sfx } from '@/lib/sfx'
 import * as api from '@/lib/api'
 import * as game from '@/game/logic'
 import type { Priority } from '@/game/capture'
-import { getRules, type Size } from '@/game/rules'
+import { buildAction, type BuildAction } from '@/game/progression'
+import { getRules, type Rules, type Size } from '@/game/rules'
 import { addDays, localTime } from '@/game/time'
 import type { Effects, GameState, Task } from '@/game/types'
 
@@ -43,8 +44,7 @@ function useClock() {
 }
 
 /** Immediate feedback for XP gains: chip flies to the bar; seal opens the chest; level-up follows. */
-function celebrate(fx: Effects, before: GameState, after: GameState) {
-  const r = getRules()
+function celebrate(fx: Effects, before: GameState, after: GameState, r: Rules) {
   const sealed = fx.day?.status === 'sealed' ? fx.day : undefined
   if (sealed) {
     // Loot = what the whole commitment earned (tasks finished earlier included) + bonuses from this action.
@@ -55,15 +55,17 @@ function celebrate(fx: Effects, before: GameState, after: GameState) {
       const amount = gained.get(id) ?? game.withStreak((t.size ? r.sizes[t.size].xp : 0) * r.commitMultiplier, before.streak, r)
       return [{ label: t.title, amount }]
     })
+    const coins = fx.xp.reduce((sum, e) => sum + (e.coins ?? 0), 0)
     for (const e of fx.xp) {
       if (e.reason === 'quest') loot.push({ label: `🗺️ ${after.tasks.find((t) => t.id === e.task_id)?.title ?? 'Quest'}`, amount: e.amount })
       if (e.reason === 'seal') loot.push({ label: '🏆 Seal bonus', amount: e.amount })
     }
-    fxq.celebrate({ kind: 'seal', loot, streak: after.streak })
+    fxq.celebrate({ kind: 'seal', loot, streak: after.streak, coins })
   } else {
     const quest = fx.xp.some((e) => e.reason === 'quest')
     const total = fx.xp.reduce((sum, e) => sum + e.amount, 0)
-    if (total > 0) fxq.flyXp(total, quest ? '🗺️' : '')
+    const coins = fx.xp.reduce((sum, e) => sum + (e.coins ?? 0), 0)
+    if (total > 0) fxq.flyXp(total, `${quest ? '🗺️ ' : ''}${coins > 0 ? `+${coins} 🪙` : ''}`.trim())
     if (quest) sfx.quest()
     else sfx.coin()
     confetti({ particleCount: quest ? 60 : 25, spread: 60, startVelocity: 25, origin: { y: 0.8 }, disableForReducedMotion: true })
@@ -74,10 +76,11 @@ function celebrate(fx: Effects, before: GameState, after: GameState) {
 }
 
 export function useGame() {
-  const rules = getRules()
   const now = useClock()
-  const { day: today, hour } = localTime(now, rules.timeZone)
+  const { day: today, hour } = localTime(now, getRules().timeZone)
   const [state, setStateRaw] = useState<GameState | null>(null)
+  // The player's build (skills, stats, gear) changes the rules.
+  const rules = useMemo(() => getRules(state?.build), [state?.build])
   // Ref mirrors state synchronously so back-to-back actions see the latest data.
   const stateRef = useRef(state)
   const setState = useCallback((next: GameState) => {
@@ -86,9 +89,9 @@ export function useGame() {
   }, [])
 
   const reload = useCallback(async () => {
-    const today = localTime(now, rules.timeZone).day
+    const today = localTime(now, getRules().timeZone).day
     setState(await api.loadState(addDays(today, -HISTORY_DAYS), addDays(today, -OVERDUE_DAYS)))
-  }, [now, rules.timeZone, setState])
+  }, [now, setState])
 
   // ---- Todoist: pull on load/focus (then push what's pending); push shortly after local writes ----
   const [todoist, setTodoist] = useState<boolean | null>(null) // null = unknown yet
@@ -145,8 +148,8 @@ export function useGame() {
   /** XP and streak come back from the server, which recomputes the action with the same rules. */
   const serverAction = useCallback(
     (a: api.GameAction) => () =>
-      api.gameAction(a).then(({ xp, streak }) => {
-        if (stateRef.current) setState({ ...stateRef.current, xp, streak })
+      api.gameAction(a).then(({ xp, coins, streak, build }) => {
+        if (stateRef.current) setState({ ...stateRef.current, xp, coins, streak, build })
       }),
     [setState],
   )
@@ -157,7 +160,7 @@ export function useGame() {
       if (!before) return
       const after = game.applyEffects(before, fx)
       run(() => after, persist)
-      if (feedback && fx.xp.length) celebrate(fx, before, after)
+      if (feedback && fx.xp.length) celebrate(fx, before, after, getRules(before.build))
     },
     [run],
   )
@@ -252,6 +255,14 @@ export function useGame() {
       if (!d || from < 0 || to < 0 || from === to) return
       const next = { ...d, task_ids: arrayMove(d.task_ids, from, to) }
       run((s) => ({ ...s, days: s.days.map((x) => (x.day === day ? next : x)) }), () => api.upsertDays([next]))
+    },
+    /** Skills, stats, shop and gear. Validated here for instant feedback, then by the server. */
+    build(a: BuildAction) {
+      const s = stateRef.current!
+      const fx = buildAction(s, a, game.levelInfo(s.xp, rules).level, rules, today)
+      if (typeof fx === 'string') return toast.error(fx)
+      applyFx(fx, serverAction(a), false)
+      if (a.action === 'buy') sfx.coin()
     },
     review(doneIds: string[]) {
       const s = stateRef.current!

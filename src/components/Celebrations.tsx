@@ -95,6 +95,7 @@ function SealView({ c }: { c: Extract<Celebration, { kind: 'seal' }> }) {
   const total = c.loot.reduce((s, l) => s + l.amount, 0)
   const [open, setOpen] = useState(false)
   const shown = useCountUp(total, 900, 1400)
+  const coinsShown = useCountUp(c.coins, 1100, 1400)
   useEffect(() => {
     const a = setTimeout(() => {
       setOpen(true)
@@ -120,6 +121,7 @@ function SealView({ c }: { c: Extract<Celebration, { kind: 'seal' }> }) {
           })}
       </div>
       <p className="relative mt-4 text-4xl font-black text-amber-300 tabular-nums drop-shadow">+{shown} XP</p>
+      {c.coins > 0 && <p className="rise relative text-xl font-bold text-yellow-200 tabular-nums" style={{ animationDelay: '900ms' }}>+{coinsShown} 🪙</p>}
       <p className="rise relative text-sm text-white/80" style={{ animationDelay: '1000ms' }}>
         Day sealed · 🔥 {c.streak}
       </p>
@@ -156,6 +158,9 @@ function LevelView({ c }: { c: Extract<Celebration, { kind: 'level' }> }) {
       </div>
       <p className="rise relative text-white/80" style={{ animationDelay: '500ms' }}>
         You reached level {c.level}!
+      </p>
+      <p className="rise relative mt-1 text-sm font-semibold text-violet-200" style={{ animationDelay: '800ms' }}>
+        +1 skill point · spend it in Hero
       </p>
     </>
   )

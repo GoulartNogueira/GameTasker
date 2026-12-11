@@ -1,6 +1,9 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
+import type { Priority } from './capture.ts'
+import { normalizeBuild } from './progression.ts'
 import type { Rules } from './rules.ts'
 import { addDays } from './time.ts'
+import type { Size } from './rules.ts'
 import type { Day, DayStats, Effects, GameState, PlanEntry, Task } from './types.ts'
 
 // ---------- XP, streak, level ----------
@@ -9,8 +12,33 @@ export function streakMultiplier(streak: number, r: Rules): number {
   return Math.min(1 + r.streakStep * streak, r.streakMultiplierCap)
 }
 
+/** Every XP gain: base × streak multiplier × XP multiplier (Focus), rounded. */
 export function withStreak(baseXp: number, streak: number, r: Rules): number {
-  return Math.round(baseXp * streakMultiplier(streak, r))
+  return Math.round(baseXp * streakMultiplier(streak, r) * r.xpMultiplier)
+}
+
+// ---------- Coins ----------
+
+/** Deterministic 0..1 from a string (FNV-1a), so client and server roll the same coins. */
+export function roll(seed: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193)
+  return (h >>> 0) / 0x100000000
+}
+
+/** Base coins of a task (no randomness): size × priority. */
+export const baseCoins = (t: { size: Size | null; priority: Priority }, r: Rules) => (t.size ? r.coins.size[t.size] * r.coins.priority[t.priority] : 0)
+
+/** Coins for finishing a task on `day`: base × random 0.5-1.5 × coinMultiplier, at least 1 if sized. */
+export function taskCoins(t: Task, day: string, r: Rules): number {
+  const base = baseCoins(t, r)
+  return base ? Math.max(1, Math.round(base * (0.5 + roll(`${t.id}:${day}`)) * r.coinMultiplier)) : 0
+}
+
+/** Chest coins when a commitment seals: grows with what was committed. */
+export function chestCoins(committed: Task[], day: string, r: Rules): number {
+  const base = r.coins.chestBase + committed.reduce((s, t) => s + baseCoins(t, r), 0)
+  return Math.round(base * (0.75 + roll(`chest:${day}`) / 2) * r.chestMultiplier * r.coinMultiplier)
 }
 
 export function levelInfo(xp: number, r: Rules) {
@@ -277,6 +305,7 @@ class Draft {
   tasks: Task[]
   days: Day[]
   streak: number
+  build: GameState['build']
   fx: Effects = { taskPatches: [], xp: [] }
   private r: Rules
   private nowIso: string
@@ -287,6 +316,7 @@ class Draft {
     this.tasks = s.tasks.map((t) => ({ ...t }))
     this.days = s.days
     this.streak = s.streak
+    this.build = normalizeBuild(s.build)
   }
 
   private patch(t: Task, patch: Partial<Task>) {
@@ -314,7 +344,7 @@ class Draft {
 
     this.patch(t, { done_at: this.nowIso, done_day: day })
     const base = t.size ? r.sizes[t.size].xp : 0
-    this.fx.xp.push({ day, reason: 'task', task_id: id, amount: withStreak(base * (committed ? r.commitMultiplier : 1), this.streak, r) })
+    this.fx.xp.push({ day, reason: 'task', task_id: id, amount: withStreak(base * (committed ? r.commitMultiplier : 1), this.streak, r), coins: taskCoins(t, day, r) })
 
     // Parent auto-completes when all its children are done -> quest bonus.
     let parentId = t.parent_id
@@ -322,15 +352,31 @@ class Draft {
       const p = this.tasks.find((x) => x.id === parentId)
       if (!p || !isOpen(p) || this.tasks.some((c) => c.parent_id === p.id && isOpen(c))) break
       this.patch(p, { done_at: this.nowIso, done_day: day })
-      this.fx.xp.push({ day, reason: 'quest', task_id: p.id, amount: withStreak(r.questBonus, this.streak, r) })
+      this.fx.xp.push({ day, reason: 'quest', task_id: p.id, amount: withStreak(r.questBonus, this.streak, r), coins: Math.round(r.coins.quest * r.coinMultiplier) })
       parentId = p.parent_id
     }
 
-    if (commitment && committed && this.allDone(commitment)) {
-      this.fx.xp.push({ day, reason: 'seal', task_id: null, amount: withStreak(r.sealBonus, this.streak, r) })
-      this.setDay({ ...commitment, status: 'sealed' })
-      this.setStreak(this.streak + 1)
-    }
+    if (commitment && committed && this.allDone(commitment)) this.seal(commitment)
+  }
+
+  /** Seal bonus XP + chest coins, streak +1. */
+  seal(d: Day) {
+    const committed = d.committed_ids.map((id) => this.tasks.find((t) => t.id === id)).filter((t): t is Task => !!t)
+    this.fx.xp.push({ day: d.day, reason: 'seal', task_id: null, amount: withStreak(this.r.sealBonus, this.streak, this.r), coins: chestCoins(committed, d.day, this.r) })
+    this.setDay({ ...d, status: 'sealed' })
+    this.setStreak(this.streak + 1)
+  }
+
+  /** A broken commitment resets the streak, unless a Streak Shield is used up. */
+  breakStreak(day: string) {
+    const shields = this.build.owned.streakShield ?? 0
+    if (shields > 0 && this.streak > 0) {
+      const owned: Record<string, number> = { ...this.build.owned, streakShield: shields - 1 }
+      if (!owned.streakShield) delete owned.streakShield
+      this.build = { ...this.build, owned }
+      this.fx.build = this.build
+      this.fx.xp.push({ day, reason: 'shield', task_id: null, amount: 0 })
+    } else this.setStreak(0)
   }
 
   allDone(d: Day) {
@@ -346,11 +392,11 @@ class Draft {
     if (t) this.patch(t, { position: edgePosition(this.tasks, t.parent_id, 'top', t.id) })
   }
 
-  /** Reopen a done task and its done ancestors, taking back the XP each one earned. Seals and streak stay. */
-  uncomplete(id: string, earned: Record<string, number>) {
+  /** Reopen a done task and its done ancestors, taking back the XP and coins each one earned. Seals and streak stay. */
+  uncomplete(id: string, earned: Earned) {
     for (let t = this.tasks.find((x) => x.id === id); t && !isOpen(t); t = this.tasks.find((x) => x.id === t!.parent_id)) {
-      const amount = earned[t.id] ?? 0
-      if (amount > 0) this.fx.xp.push({ day: t.done_day!, reason: 'uncomplete', task_id: t.id, amount: -amount })
+      const { xp = 0, coins = 0 } = earned[t.id] ?? {}
+      if (xp > 0 || coins > 0) this.fx.xp.push({ day: t.done_day!, reason: 'uncomplete', task_id: t.id, amount: -Math.max(0, xp), coins: -Math.max(0, coins) })
       this.patch(t, { done_at: null, done_day: null })
     }
   }
@@ -362,8 +408,11 @@ export function completeTask(s: GameState, id: string, today: string, now: Date,
   return d.fx
 }
 
-/** `earned` = net XP per task id (from the ledger), so un-completing gives back exactly what was earned. */
-export function uncompleteTask(s: GameState, id: string, earned: Record<string, number>, r: Rules): Effects {
+/** Net XP and coins earned per task id (from the ledger). */
+export type Earned = Record<string, { xp: number; coins: number }>
+
+/** Un-completing gives back exactly what was earned. */
+export function uncompleteTask(s: GameState, id: string, earned: Earned, r: Rules): Effects {
   const d = new Draft(s, r, new Date().toISOString())
   d.uncomplete(id, earned)
   return d.fx
@@ -380,14 +429,12 @@ export function resolveReview(s: GameState, day: Day, doneIds: string[], now: Da
   if (d.days.find((x) => x.day === day.day)?.status === 'committed') {
     if (d.allDone(day)) {
       // Nothing left open (e.g. all ticked elsewhere): seal without a click.
-      d.fx.xp.push({ day: day.day, reason: 'seal', task_id: null, amount: withStreak(r.sealBonus, d.streak, r) })
-      d.setDay({ ...day, status: 'sealed' })
-      d.setStreak(d.streak + 1)
+      d.seal(day)
     } else {
       // Reverse so the first committed task ends up on top.
       for (const id of [...open].reverse()) if (!doneIds.includes(id)) d.moveToTop(id)
       d.setDay({ ...day, status: 'broken' })
-      d.setStreak(0)
+      d.breakStreak(day.day)
     }
   }
   return d.fx
@@ -404,6 +451,8 @@ export function applyEffects(s: GameState, fx: Effects): GameState {
     tasks,
     days,
     xp: s.xp + fx.xp.reduce((sum, e) => sum + e.amount, 0),
+    coins: s.coins + fx.xp.reduce((sum, e) => sum + (e.coins ?? 0), 0),
     streak: fx.streak ?? s.streak,
+    build: fx.build ?? s.build,
   }
 }
