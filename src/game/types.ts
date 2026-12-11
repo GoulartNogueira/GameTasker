@@ -28,8 +28,6 @@ export interface Day {
   task_ids: string[]
   /** The commitment: locked subset of task_ids picked when committing. The rest are side quests. */
   committed_ids: string[]
-  /** Past day whose leftovers the user already sorted out (Loose ends). */
-  reviewed?: boolean
 }
 
 /** Where an open task is planned, and whether it's part of that day's commitment (locked). */

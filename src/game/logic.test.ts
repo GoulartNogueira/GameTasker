@@ -18,7 +18,7 @@ import {
   planTasks,
   subtreePoints,
   resolveReview,
-  leftovers,
+  overdue,
   searchIds,
   streakMultiplier,
   uncompleteTask,
@@ -193,36 +193,26 @@ describe('review', () => {
   })
 })
 
-describe('loose ends', () => {
+describe('overdue', () => {
   const T = '2026-12-03'
-  const tasks = [task('a'), task('b'), task('c'), task('d', { done_at: now.toISOString(), done_day: '2026-12-02' }), task('e')]
+  const tasks = [task('a'), task('b'), task('c'), task('d', { done_at: now.toISOString(), done_day: '2026-12-02' })]
+  const days: Day[] = [
+    { day: '2026-12-01', status: 'planned', task_ids: ['a', 'b'], committed_ids: [] },
+    { day: '2026-12-02', status: 'broken', task_ids: ['a', 'c', 'd'], committed_ids: ['a'] },
+    { day: T, status: 'planned', task_ids: ['c'], committed_ids: [] },
+  ]
 
-  it('lists open tasks of unreviewed past days that are not planned again; latest day wins', () => {
-    const days: Day[] = [
-      { day: '2026-12-01', status: 'planned', task_ids: ['a', 'b'], committed_ids: [] },
-      { day: '2026-12-02', status: 'skipped', task_ids: ['a', 'c', 'd'], committed_ids: [] },
-      { day: '2026-11-30', status: 'planned', task_ids: ['e'], committed_ids: [], reviewed: true },
-      { day: T, status: 'planned', task_ids: ['c'], committed_ids: [] },
-    ]
-    expect(leftovers(days, tasks, T).map((l) => [l.task.id, l.day])).toEqual([
-      ['b', '2026-12-01'],
-      ['a', '2026-12-02'],
+  it('open tasks whose last plan is past and not planned again; latest day wins', () => {
+    expect(Object.fromEntries(overdue(days, tasks, T))).toEqual({ a: '2026-12-02', b: '2026-12-01' })
+  })
+
+  it('unplanning clears the overdue date; planning again keeps past days as history', () => {
+    const unplanned = planTasks(days, ['a'], null, T)
+    expect(unplanned.map((d) => [d.day, d.task_ids])).toEqual([
+      ['2026-12-01', ['b']],
+      ['2026-12-02', ['c', 'd']],
     ])
-  })
-
-  it('the unresolved commitment always shows, flagged', () => {
-    const days: Day[] = [
-      { day: '2026-12-02', status: 'committed', task_ids: ['a', 'b'], committed_ids: ['a'], reviewed: true },
-      { day: T, status: 'planned', task_ids: ['a'], committed_ids: [] },
-    ]
-    expect(leftovers(days, tasks, T).map((l) => [l.task.id, l.committed])).toEqual([['a', true]])
-  })
-
-  it('other leftovers complete as side quests on their own day', () => {
-    const D = '2026-12-02'
-    const fx = resolveReview(state([task('a'), task('b')]), undefined, [], now, r, [{ id: 'b', day: D }])
-    expect(fx.xp.map((e) => [e.reason, e.day, e.task_id])).toEqual([['task', D, 'b']])
-    expect(fx.day).toBeUndefined()
+    expect(planTasks(days, ['a'], '2026-12-04', T).map((d) => d.day)).toEqual(['2026-12-04'])
   })
 })
 

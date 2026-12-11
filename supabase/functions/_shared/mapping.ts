@@ -119,8 +119,6 @@ export interface PushCtx {
   plannedDay: string | null
   committed: boolean
   today: string
-  /** The user sorted out the past day of the current (overdue) due date and left the task unplanned. */
-  dropOverdue?: boolean
 }
 
 export const labelsOf = (t: Task, committed: boolean) => [
@@ -131,14 +129,13 @@ export const labelsOf = (t: Task, committed: boolean) => [
 
 /**
  * The due date to send, or undefined to leave Todoist's as is: recurring dates are never touched,
- * an overdue date isn't cleared just because the day passed (only when `dropOverdue`), and a
- * same-day date keeps its time.
+ * an overdue date isn't cleared just because the day passed, and a same-day date keeps its time.
  */
-export function dueChange(planned: string | null, current: Due | null, today: string, dropOverdue = false): Due | null | undefined {
+export function dueChange(planned: string | null, current: Due | null, today: string): Due | null | undefined {
   if (current?.is_recurring) return undefined
   const cur = dueDay(current)
   if (planned === cur) return undefined
-  if (!planned && cur && cur < today && !dropOverdue) return undefined
+  if (!planned && cur && cur < today) return undefined
   return planned ? { date: planned } : null
 }
 
@@ -163,7 +160,7 @@ export function pushCommands(t: LinkedTask, c: PushCtx, uuid: () => string): { c
   if (want.description !== s.description) update.description = want.description
   if (want.priority !== s.priority) update.priority = want.priority
   if (!sameSet(want.labels, s.labels)) update.labels = want.labels
-  const due = dueChange(c.plannedDay, s.due, c.today, c.dropOverdue)
+  const due = dueChange(c.plannedDay, s.due, c.today)
   if (due !== undefined) update.due = due
   if (Object.keys(update).length) commands.push({ type: 'item_update', uuid: uuid(), args: { id, ...update } })
 

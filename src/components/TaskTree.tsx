@@ -131,7 +131,11 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
     <span
       className={cn(
         'flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium',
-        plan.committed ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200',
+        plan.committed
+          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+          : plan.day < today
+            ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200'
+            : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200',
       )}
     >
       {plan.committed && <Lock className="size-3" />}
@@ -250,7 +254,7 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
 }
 
 /** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean }) {
+export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, extra }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; extra?: React.ReactNode }) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   // A done task without subtasks can be reopened (its XP is taken back).
@@ -279,6 +283,7 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan }: { task:
         </button>
       </div>
       {leaf && !done && !hidePlan && <PlanBadge plan={ctx.plans.get(task.id)} today={ctx.today} />}
+      {extra}
       <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
     </div>
   )

@@ -109,9 +109,9 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
     </div>
   )
 
-  // Unplanned work, grouped by root quest.
+  // Unplanned (or overdue) work, grouped by root quest.
   const roots = state.tasks.filter((t) => t.parent_id === null && isOpen(t)).sort((a, b) => a.position - b.position)
-  const groups = roots.map((r) => ({ root: r, project: r.project, leaves: openLeaves(state.tasks, r).filter((l) => !ctx.plans.has(l.id)) })).filter((g) => g.leaves.length > 0)
+  const groups = roots.map((r) => ({ root: r, project: r.project, leaves: openLeaves(state.tasks, r).filter((l) => (ctx.plans.get(l.id)?.day ?? '') < today) })).filter((g) => g.leaves.length > 0)
   const byProject = groupByProject(groups)
 
   return (

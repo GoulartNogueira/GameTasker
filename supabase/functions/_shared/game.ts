@@ -3,7 +3,7 @@ import { completeTask, dayToReview, resolveReview, uncompleteTask } from '../../
 import { getRules } from '../../../src/game/rules.ts'
 import { localTime } from '../../../src/game/time.ts'
 import type { Day, Effects, GameState, Task } from '../../../src/game/types.ts'
-import { check, db } from './server.ts'
+import { check, db, HttpError } from './server.ts'
 
 export const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes,project,tags,priority'
 export const rules = getRules()
@@ -40,11 +40,20 @@ async function earned(uid: string, ids: string[]): Promise<Record<string, number
   return out
 }
 
-/** Complete `id` as of `at` (its local day decides the commitment and streak). */
-export async function complete(uid: string, id: string, at = new Date()): Promise<Effects> {
-  const fx = completeTask(await loadState(uid), id, dayOf(at), at, rules)
+/**
+ * Complete `id` as of `at` (its local day decides the commitment and streak), or on `day`:
+ * a past day the task was planned for (an overdue task the user did back then).
+ */
+export async function complete(uid: string, id: string, at = new Date(), day?: string): Promise<Effects> {
+  if (day && !(day < dayOf(at) && (await plannedOn(uid, id, day)))) throw new HttpError(400, 'Not planned for that day')
+  const fx = completeTask(await loadState(uid), id, day ?? dayOf(at), at, rules)
   await persist(uid, fx)
   return fx
+}
+
+async function plannedOn(uid: string, id: string, day: string): Promise<boolean> {
+  const row = check(await db.from('days').select('task_ids').eq('user_id', uid).eq('day', day).maybeSingle()) as Pick<Day, 'task_ids'> | null
+  return !!row?.task_ids.includes(id)
 }
 
 export async function uncomplete(uid: string, id: string): Promise<Effects> {
@@ -54,24 +63,10 @@ export async function uncomplete(uid: string, id: string): Promise<Effects> {
   return fx
 }
 
-/**
- * Look back: `done` = leftovers the user says were done on the past day they were planned for.
- * Each must be in that day's plan; committed ones of the unresolved commitment also resolve it.
- */
-export async function review(uid: string, done: { id: string; day?: string }[]): Promise<Effects> {
-  const today = dayOf(new Date())
+export async function review(uid: string, doneIds: string[]): Promise<Effects> {
   const s = await loadState(uid)
-  const d = dayToReview(s.days, today)
-  // No day = the unresolved commitment's (older clients sent only ids).
-  const items = done.flatMap((x) => {
-    const day = x.day ?? d?.day
-    return day && day < today ? [{ id: x.id, day }] : []
-  })
-  const asked = [...new Set(items.map((x) => x.day))]
-  const plans = asked.length ? (check(await db.from('days').select('day,task_ids').eq('user_id', uid).in('day', asked)) as Pick<Day, 'day' | 'task_ids'>[]) : []
-  const valid = items.filter((x) => plans.some((p) => p.day === x.day && p.task_ids.includes(x.id)))
-  const committedDone = d ? valid.filter((x) => d.committed_ids.includes(x.id)).map((x) => x.id) : []
-  const fx = resolveReview(s, d, committedDone, new Date(), rules, valid)
+  const d = dayToReview(s.days, dayOf(new Date()))
+  const fx = d ? resolveReview(s, d, doneIds, new Date(), rules) : { taskPatches: [], xp: [] }
   await persist(uid, fx)
   return fx
 }
