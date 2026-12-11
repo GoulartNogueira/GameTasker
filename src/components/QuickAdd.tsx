@@ -4,17 +4,28 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { parseCapture, wordAt, type Priority, type Token } from '@/game/capture'
+import { fold } from '@/game/logic'
 import type { Rules, Size } from '@/game/rules'
 import { addDays } from '@/game/time'
 import type { Task } from '@/game/types'
 import { cn, dayLabel } from '@/lib/utils'
 import type { TreeCtx } from './TaskTree'
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** Todoist colors: P1 red, P2 orange, P3 blue, P4 none. */
-export const PRIORITY_COLOR: Record<Priority, string> = { 1: 'text-red-500', 2: 'text-orange-500', 3: 'text-sky-500', 4: 'text-muted-foreground' }
-export const PRIORITY_BORDER: Record<Priority, string> = { 1: 'border-red-500', 2: 'border-orange-500', 3: 'border-sky-500', 4: '' }
+/** Todoist colors (light / dark): P1 red, P2 yellow-orange, P3 blue, P4 gray. */
+export const PRIORITY_COLOR: Record<Priority, string> = {
+  1: 'text-[#d1453b] dark:text-[#ff7066]',
+  2: 'text-[#eb8909] dark:text-[#ff9a14]',
+  3: 'text-[#246fe0] dark:text-[#5297ff]',
+  4: 'text-muted-foreground',
+}
+/** Todoist-style check circle: colored ring, translucent tinted center. */
+export const PRIORITY_CIRCLE: Record<Priority, string> = {
+  1: 'border-[#d1453b] bg-[#d1453b]/10 dark:border-[#ff7066] dark:bg-[#ff7066]/15',
+  2: 'border-[#eb8909] bg-[#eb8909]/10 dark:border-[#ff9a14] dark:bg-[#ff9a14]/15',
+  3: 'border-[#246fe0] bg-[#246fe0]/10 dark:border-[#5297ff] dark:bg-[#5297ff]/15',
+  4: 'border-neutral-400 bg-transparent dark:border-neutral-500 dark:bg-transparent',
+}
 
 /** Existing projects and tags, most used first. */
 export function useNames(tasks: Task[]) {
@@ -357,7 +368,7 @@ export function QuickAdd({
             <DropdownMenuContent className="w-auto">
               {([1, 2, 3, 4] as Priority[]).map((p) => (
                 <DropdownMenuItem key={p} onClick={() => (p === 4 && prioToken ? dismiss(prioToken) : choose('priority', p))}>
-                  <Flag className={PRIORITY_COLOR[p]} /> {p === 4 ? 'No priority' : `Priority ${p}`}
+                  <Flag className={PRIORITY_COLOR[p]} /> {`Priority ${p}`}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>

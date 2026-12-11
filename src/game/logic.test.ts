@@ -18,6 +18,7 @@ import {
   planTasks,
   subtreePoints,
   resolveReview,
+  searchIds,
   streakMultiplier,
   uncompleteTask,
 } from './logic.ts'
@@ -272,5 +273,16 @@ describe('groupByProject', () => {
       ['home', [3]],
       ['work', [1, 4]],
     ])
+  })
+})
+
+describe('searchIds', () => {
+  const ts = [task('root', { title: 'Casa' }), task('kid', { parent_id: 'root', title: 'Pagar água', project: 'financeiro' }), task('grand', { parent_id: 'kid', title: 'x' }), task('other', { tags: ['work'] })]
+  it('is null for an empty query', () => expect(searchIds(ts, '  ')).toBeNull())
+  it('keeps ancestors and descendants of hits, ignoring accents and case', () => expect([...searchIds(ts, 'AGUA')!].sort()).toEqual(['grand', 'kid', 'root']))
+  it('matches #project and @tag, all words required', () => {
+    expect([...searchIds(ts, '@work')!]).toEqual(['other'])
+    expect([...searchIds(ts, '#fin pagar')!].sort()).toEqual(['grand', 'kid', 'root'])
+    expect(searchIds(ts, 'pagar work')!.size).toBe(0)
   })
 })

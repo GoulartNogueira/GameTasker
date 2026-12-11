@@ -229,12 +229,12 @@ function TitleEditor({ task, ctx, canPlan }: { task: Task; ctx: TreeCtx; canPlan
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="xs" variant="ghost" aria-label="Priority" className={PRIORITY_COLOR[task.priority]} />}>
             <Flag />
-            {task.priority < 4 && `P${task.priority}`}
+            P{task.priority}
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-auto">
             {([1, 2, 3, 4] as Priority[]).map((p) => (
               <DropdownMenuItem key={p} onClick={() => actions.setMeta(task.id, { priority: p })}>
-                <Flag className={PRIORITY_COLOR[p]} /> {p === 4 ? 'No priority' : `Priority ${p}`}
+                <Flag className={PRIORITY_COLOR[p]} /> {`Priority ${p}`}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
