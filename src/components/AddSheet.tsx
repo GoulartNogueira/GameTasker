@@ -24,7 +24,7 @@ export function AddButton({ ctx, defaultDay }: { ctx: TreeCtx; defaultDay?: stri
       <Dialog.Trigger
         aria-label="New quest (q)"
         title="New quest (q)"
-        className="fixed right-[max(1rem,calc(50%-14rem+1rem))] bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
+        className="fixed right-[max(1rem,calc(50%-14rem+1rem))] bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:right-[max(1.5rem,calc(50%-32rem+1rem))] md:bottom-6 z-20 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
       >
         <Plus className="size-7" />
       </Dialog.Trigger>

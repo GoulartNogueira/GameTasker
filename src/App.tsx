@@ -9,10 +9,9 @@ import { TaskSheet } from '@/components/TaskSheet'
 import type { TreeCtx } from '@/components/TaskTree'
 import { Header } from '@/components/Header'
 import { Login } from '@/components/Login'
-import { Review } from '@/components/Review'
 import { Today } from '@/components/Today'
 import { Toaster } from '@/components/ui/sonner'
-import { dayToReview, overdue, planIndex } from '@/game/logic'
+import { overdue, planIndex } from '@/game/logic'
 import { useGame } from '@/hooks/useGame'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
@@ -40,9 +39,10 @@ function Game() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [commitDay, setCommitDay] = useState<string | null>(null)
   if (!state) return <p className="p-8 text-center text-muted-foreground">Loading…</p>
-  const review = dayToReview(state.days, today)
   // Overdue tasks count as planned (on their past day) until done, planned again or unplanned.
-  const plans = new Map([...[...overdue(state.days, state.tasks, today)].map(([id, day]) => [id, { day, committed: false }] as const), ...planIndex(state.days, today)])
+  // Committed = promised on a day not yet closed: "Done then" still earns the commitment.
+  const pending = (id: string, day: string) => state.days.some((d) => d.day === day && d.status === 'committed' && d.committed_ids.includes(id))
+  const plans = new Map([...[...overdue(state.days, state.tasks, today)].map(([id, day]) => [id, { day, committed: pending(id, day) }] as const), ...planIndex(state.days, today)])
   const ctx: TreeCtx = { tasks: state.tasks, rules: game.rules, today, days: state.days, plans, openTask: setOpenId, actions: game.actions }
   const [page, param] = hash.split('/')
   const planDay = /^\d{4}-\d{2}-\d{2}$/.test(param ?? '') ? param : today
@@ -50,42 +50,33 @@ function Game() {
     { id: '', label: 'Quests', icon: ListTodo },
     { id: 'plan', label: 'Plan', icon: CalendarDays },
   ]
+  // Bottom bar on phones; inline in the header from tablet width up.
+  const tabButtons = (className: string) =>
+    tabs.map((t) => (
+      <button key={t.id} className={cn(className, (page || '') === t.id ? 'font-semibold text-foreground' : 'text-muted-foreground')} onClick={() => go(t.id)}>
+        <t.icon className="size-5" />
+        {t.label}
+      </button>
+    ))
   return (
     <>
-      <Header xp={state.xp} streak={state.streak} rules={game.rules} />
-      {review ? (
-        <Review key={review.day} day={review} tasks={state.tasks} onResolve={game.actions.review} />
-      ) : page === 'plan' ? (
+      <Header xp={state.xp} streak={state.streak} rules={game.rules} nav={tabButtons('flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-muted')} />
+      {page === 'plan' ? (
         <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} onCommit={setCommitDay} />
       ) : (
         <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} onCommit={setCommitDay} />
       )}
-      <div className="mx-auto mb-20 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+      <div className="mx-auto mb-20 flex md:mb-6 items-center justify-center gap-4 text-xs text-muted-foreground">
         {game.todoist.connected === false && <button onClick={game.todoist.connect}>Connect Todoist</button>}
-        {game.todoist.connected && (
-          <button onClick={() => confirm('Stop syncing with Todoist? Tasks stay in both apps.') && game.todoist.disconnect()}>Todoist ✓ · Disconnect</button>
-        )}
+        {game.todoist.connected && <button onClick={() => confirm('Stop syncing with Todoist? Tasks stay in both apps.') && game.todoist.disconnect()}>Todoist ✓ · Disconnect</button>}
         <button className="flex items-center gap-1" onClick={() => supabase.auth.signOut()}>
           <LogOut className="size-3" /> Sign out
         </button>
       </div>
-      {!review && <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
-      {!review && (
-        <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-          <div className="mx-auto flex max-w-md">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                className={cn('flex flex-1 flex-col items-center gap-0.5 py-2 text-xs', (page || '') === t.id ? 'font-semibold text-foreground' : 'text-muted-foreground')}
-                onClick={() => go(t.id)}
-              >
-                <t.icon className="size-5" />
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
+      <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />
+      <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        <div className="mx-auto flex max-w-md">{tabButtons('flex flex-1 flex-col items-center gap-0.5 py-2 text-xs')}</div>
+      </nav>
       <TaskSheet id={openId} ctx={ctx} onClose={() => setOpenId(null)} />
       <CommitSheet day={commitDay} game={game} ctx={ctx} onClose={() => setCommitDay(null)} />
       <Celebrations />
