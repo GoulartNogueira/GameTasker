@@ -2,6 +2,7 @@ import { Check, Lock } from 'lucide-react'
 import type { Rules } from '@/game/rules'
 import type { Day, DayStats, Task } from '@/game/types'
 import { cn, dayLabel } from '@/lib/utils'
+import { Block } from './Block'
 import type { TreeCtx } from './TaskTree'
 
 /** Read-only record of a past day: what was committed (and when it got done), plus everything else done that day. */
@@ -16,18 +17,25 @@ export function DayLog({ day, row, stats, tasks, ctx }: { day: string; row?: Day
   const missed = pick(row?.task_ids ?? []).filter((t) => !committedIds.has(t.id) && t.done_day !== day)
 
   return (
-    <section className="flex flex-col gap-3 rounded-xl border p-3">
-      <h2 className="flex items-center gap-2 font-bold">
-        {row?.status === 'sealed' && '🏆'}
-        {dayLabel(day, today)}
-        <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
-          {stats?.committed ? `${stats.committedDone}/${stats.committed} committed · ` : ''}
-          {stats?.done ?? 0} pt done
-        </span>
-      </h2>
+    <Block
+      title={
+        <>
+          {row?.status === 'sealed' && '🏆'}
+          {dayLabel(day, today)}
+        </>
+      }
+      aside={`${stats?.committed ? `${stats.committedDone}/${stats.committed} committed · ` : ''}${stats?.done ?? 0} pt done`}
+      className="gap-3"
+    >
       {row?.status === 'skipped' && <p className="text-xs text-muted-foreground">No commitment (skipped).</p>}
       {committed.length > 0 && (
-        <Group title={<><Lock className="size-3" /> Committed</>}>
+        <Group
+          title={
+            <>
+              <Lock className="size-3" /> Committed
+            </>
+          }
+        >
           {committed.map((t) => (
             <Row key={t.id} task={t} day={day} ctx={ctx} rules={rules} leaf />
           ))}
@@ -48,7 +56,7 @@ export function DayLog({ day, row, stats, tasks, ctx }: { day: string; row?: Day
         </Group>
       )}
       {!committed.length && !done.length && !missed.length && <p className="text-sm text-muted-foreground">Nothing logged.</p>}
-    </section>
+    </Block>
   )
 }
 

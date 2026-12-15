@@ -12,6 +12,7 @@
 - `src/game/rules.ts` — every game number; read via `getRules()`.
 - `src/game/capture.ts` — parses quick-add shortcuts (dictionary + whole-word regex, accent-insensitive).
 - `src/game/logic.ts` — pure rules (XP, streak, level, day phase, commit, complete, uncomplete, review). Actions return `Effects`. Imported by the edge functions too (imports keep `.ts` extensions for Deno).
+- `src/components/Block.tsx` — `Block` (titled card: every list section — Overdue, a day, Later, Not planned…) and `Page` (one column on phones, two from tablet width).
 - `src/hooks/useGame.ts` — applies `Effects` optimistically, persists them, resyncs on error; Todoist pull on load/focus, push after writes.
 - `src/lib/api.ts` — Supabase reads/writes and function calls.
 - `supabase/functions/game` — complete / uncomplete / review on the server; the only writer of XP and streak.

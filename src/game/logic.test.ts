@@ -19,6 +19,7 @@ import {
   subtreePoints,
   resolveReview,
   overdue,
+  pendingCommitted,
   searchIds,
   streakMultiplier,
   uncompleteTask,
@@ -72,10 +73,11 @@ describe('day phase', () => {
     expect(phase([], T, 12, r)).toBe('free')
     expect(phase([{ day: T, status: 'planned', task_ids: ['a'], committed_ids: [] }], T, 9, r)).toBe('planning')
   })
-  it('review wins when a previous commitment is unresolved', () => {
+  it("an unresolved previous commitment doesn't block today; it stays pending until closed", () => {
     const days: Day[] = [{ day: '2026-12-01', status: 'committed', task_ids: ['a'], committed_ids: ['a'] }]
-    expect(phase(days, T, 8, r)).toBe('review')
+    expect(phase(days, T, 8, r)).toBe('planning')
     expect(dayToReview(days, T)?.day).toBe('2026-12-01')
+    expect(pendingCommitted(days, [task('a'), task('b')], T).map((t) => t.id)).toEqual(['a'])
   })
   it('reflects today status', () => {
     expect(phase([{ day: T, status: 'committed', task_ids: [], committed_ids: [] }], T, 20, r)).toBe('committed')

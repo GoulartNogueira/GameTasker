@@ -51,9 +51,14 @@ export function SizePicker({ value, onChange, rules }: { value: Size | null; onC
 
 /** Leaf (open or done): S/M/L. Parent: points of its open subtasks, or of all of them once done. */
 export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; rules: Rules }) {
-  if (isLeaf(tasks, task) || !hasChildren(tasks, task)) return task.size ? <span className="w-7 shrink-0 text-center text-xs font-semibold text-muted-foreground">{task.size}</span> : null
+  if (isLeaf(tasks, task) || !hasChildren(tasks, task))
+    return task.size ? (
+      <span className="shrink-0 rounded bg-muted px-1 text-[0.7rem] leading-4 font-semibold text-muted-foreground" title={`${rules.sizes[task.size].label} · ${rules.sizes[task.size].points} pt`}>
+        {task.size}
+      </span>
+    ) : null
   return (
-    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums" title="Sum of subtask points">
+    <span className="shrink-0 rounded bg-muted px-1 text-[0.7rem] leading-4 font-semibold text-muted-foreground tabular-nums" title="Sum of subtask points">
       {isOpen(task) ? subtreePoints(tasks, task, rules) : totalPoints(tasks, task, rules)} pt
     </span>
   )
@@ -130,7 +135,7 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   return (
     <span
       className={cn(
-        'flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium',
+        'flex shrink-0 items-center gap-0.5 rounded px-1 text-[0.7rem] leading-4 font-medium',
         plan.committed
           ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
           : plan.day < today
@@ -144,14 +149,10 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   )
 }
 
-/** Quiet second line: #project @tags. Nothing when empty. */
+/** #project @tags, or nothing. */
 export function Meta({ task }: { task: Task }) {
   if (!task.project && task.tags.length === 0) return null
-  return (
-    <span className="truncate text-[0.7rem] text-muted-foreground">
-      {[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}
-    </span>
-  )
+  return <span className="min-w-0 truncate">{[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}</span>
 }
 
 /** Clickable ancestor path: each segment opens that parent. */
@@ -253,13 +254,35 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
   )
 }
 
-/** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, extra }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; extra?: React.ReactNode }) {
+/**
+ * One task: [grip] checkbox|chevron · title (tap = details) · [extra actions].
+ * Second line, metadata: planned day · size · #project @tags (absent when empty).
+ */
+export function TaskRow({
+  task,
+  ctx,
+  grip,
+  toggle,
+  showPath,
+  hidePlan,
+  extra,
+}: {
+  task: Task
+  ctx: TreeCtx
+  grip?: React.ReactNode
+  toggle?: React.ReactNode
+  showPath?: boolean
+  hidePlan?: boolean
+  extra?: React.ReactNode
+}) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   // A done task without subtasks can be reopened (its XP is taken back).
   const parent = hasChildren(ctx.tasks, task)
   const reopenable = done && !parent
+  const plan = leaf && !done && !hidePlan ? ctx.plans.get(task.id) : undefined
+  const size = <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
+  const meta = !!(plan || task.size || parent || task.project || task.tags.length)
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
@@ -274,17 +297,21 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, extra }: 
       )}
       <div className="min-w-0 flex-1 px-1">
         {showPath && <Breadcrumb task={task} ctx={ctx} />}
-        <button className="flex w-full min-w-0 flex-col py-1 text-left" onClick={() => ctx.openTask(task.id)}>
+        <button className="flex w-full min-w-0 flex-col gap-0.5 py-1 text-left" onClick={() => ctx.openTask(task.id)}>
           <span className="flex w-full min-w-0 items-center gap-1">
             <span className={cn('truncate', done && 'text-muted-foreground line-through', parent && 'font-medium')}>{task.title}</span>
             {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
           </span>
-          <Meta task={task} />
+          {meta && (
+            <span className="flex min-w-0 items-center gap-1.5 text-[0.7rem] text-muted-foreground">
+              <PlanBadge plan={plan} today={ctx.today} />
+              {size}
+              <Meta task={task} />
+            </span>
+          )}
         </button>
       </div>
-      {leaf && !done && !hidePlan && <PlanBadge plan={ctx.plans.get(task.id)} today={ctx.today} />}
       {extra}
-      <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
     </div>
   )
 }

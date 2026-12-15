@@ -218,8 +218,9 @@ export function useGame() {
     complete: (id: string, day?: string) => applyFx(game.completeTask(stateRef.current!, id, day ?? today, new Date(), rules), serverAction({ action: 'complete', id, day })),
     /** Reopen a done task; the server takes back the XP it earned. */
     uncomplete: (id: string) => applyFx(game.uncompleteTask(stateRef.current!, id, {}, rules), serverAction({ action: 'uncomplete', id }), false),
-    /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */
+    /** Commit the picked subset of `day`'s plan; the rest stay as side quests. Closes past commitments first. */
     commit(day: string, ids: string[]) {
+      closePast()
       const s = stateRef.current!
       const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
@@ -238,10 +239,15 @@ export function useGame() {
       if (leafIds.length === 0) return
       const changed = game.planTasks(s.days, leafIds, day, today)
       if (changed.length === 0) return toast.error("Committed tasks can't be moved.")
+      const hadPending = game.pendingCommitted(s.days, s.tasks, today).length > 0
       run(
         (s) => ({ ...s, days: [...s.days.filter((d) => !changed.some((c) => c.day === d.day)), ...changed] }),
         () => api.upsertDays(changed),
       )
+      // Every unfinished committed task moved or dropped: that past commitment is over.
+      const after = stateRef.current!
+      const overdue = game.overdue(after.days, after.tasks, today)
+      if (hadPending && !game.pendingCommitted(after.days, after.tasks, today).some((t) => overdue.has(t.id))) closePast()
     },
     skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
     /** Reorder a day's plan: move `id` to the slot of `overId`. */
@@ -253,11 +259,22 @@ export function useGame() {
       const next = { ...d, task_ids: arrayMove(d.task_ids, from, to) }
       run((s) => ({ ...s, days: s.days.map((x) => (x.day === day ? next : x)) }), () => api.upsertDays([next]))
     },
-    review(doneIds: string[]) {
-      const s = stateRef.current!
-      const d = game.dayToReview(s.days, today)
-      if (d) applyFx(game.resolveReview(s, d, doneIds, new Date(), rules), serverAction({ action: 'review', doneIds }))
-    },
+  }
+
+  /** Resolve past commitments still open, oldest first: unfinished = broken (streak 0, tasks to the top of their list). */
+  function closePast() {
+    let s = stateRef.current!
+    let n = 0
+    for (let d = game.dayToReview(s.days, today); d; d = game.dayToReview(s.days, today), n++) s = game.applyEffects(s, game.resolveReview(s, d, [], new Date(), rules))
+    if (n === 0) return
+    const next = s
+    // The server resolves the oldest open day per call.
+    run(
+      () => next,
+      async () => {
+        for (let i = 0; i < n; i++) await serverAction({ action: 'review', doneIds: [] })()
+      },
+    )
   }
 
   const todoistActions = {
