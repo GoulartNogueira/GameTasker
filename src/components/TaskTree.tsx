@@ -10,7 +10,7 @@ import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import type { Priority } from '@/game/capture'
-import { PRIORITY_CIRCLE, PRIORITY_COLOR } from './QuickAdd'
+import { PRIORITY_CIRCLE, PRIORITY_COLOR, QuickAdd } from './QuickAdd'
 
 export interface TreeCtx {
   tasks: Task[]
@@ -81,8 +81,16 @@ export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; 
 
 export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
   const groups = groupByProject(children(ctx.tasks, null).filter((t) => visible(ctx, t)))
-  if (groups.length === 1 && groups[0].project === null) return <TaskList parentId={null} ctx={ctx} />
-  return groups.map(({ project, items }) => (
+  const plain = <QuickAdd ctx={ctx} />
+  if (groups.length === 0) return plain
+  if (groups.length === 1 && groups[0].project === null)
+    return (
+      <>
+        <TaskList parentId={null} ctx={ctx} />
+        {plain}
+      </>
+    )
+  const sections = groups.map(({ project, items }) => (
     <details key={project ?? ''} open className="group">
       <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
@@ -90,8 +98,11 @@ export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
         <span className="font-normal">({items.length})</span>
       </summary>
       <TaskList parentId={null} ctx={ctx} only={(t) => t.project === project} />
+      <QuickAdd ctx={ctx} defaultProject={project} placeholder={project ? `Quest in #${project}…` : 'New quest…'} />
     </details>
   ))
+  // Every block ends in an add; without a "No project" group, that's a plain one.
+  return groups.some((g) => g.project === null) ? sections : [...sections, <Fragment key="add">{plain}</Fragment>]
 }
 
 /** Unplanned open leaves, flat, P1 first; tree order inside each priority. */
@@ -106,6 +117,7 @@ export function PriorityGroups({ ctx }: { ctx: TreeCtx }) {
     }
   }
   walk(null)
+  if (leaves.length === 0) return <QuickAdd ctx={ctx} />
   return ([1, 2, 3, 4] as Priority[]).map((p) => {
     const items = leaves.filter((t) => t.priority === p)
     if (items.length === 0) return null
@@ -123,6 +135,7 @@ export function PriorityGroups({ ctx }: { ctx: TreeCtx }) {
             </li>
           ))}
         </ul>
+        <QuickAdd ctx={ctx} defaultPriority={p} placeholder={`P${p} quest…`} />
       </details>
     )
   })

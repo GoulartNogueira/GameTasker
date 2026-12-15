@@ -8,6 +8,7 @@ import type { Day, GameState, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import { Block, Page } from './Block'
+import { QuickAdd } from './QuickAdd'
 import { CommitGroup, PriorityGroups, ProjectGroups, SortableList, TaskRow, type TreeCtx, useSortableRow } from './TaskTree'
 
 /** A day's tasks: the locked commitment as its own group, then the side quests. Drag reorders within a group. */
@@ -57,6 +58,8 @@ export function DayCard({ day, game, state, ctx, onPlan, onCommit }: { day: stri
   return (
     <Block title={dayLabel(day, today)} aside={pts > 0 && `${pts} pt left`}>
       {ts.length > 0 && <DayTasks row={row} ts={ts} ctx={ctx} note={row?.status === 'committed' && `×${rules.commitMultiplier} XP each · finish all for +${rules.sealBonus} and 🔥+1`} />}
+
+      <QuickAdd ctx={ctx} defaultDay={day} placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} />
 
       {isToday && status === 'free' && (
         <p className="text-sm text-muted-foreground">{row?.status === 'skipped' ? 'Skipped' : `Commit window closed at ${rules.commitCutoffHour}:00`} — free day, everything is a side quest.</p>
@@ -223,7 +226,7 @@ function NotPlanned({ ctx }: { ctx: TreeCtx }) {
       </div>
       {by === 'priority' ? <PriorityGroups ctx={sub} /> : <ProjectGroups ctx={sub} />}
       {match && match.size === 0 && <p className="py-2 text-center text-sm text-muted-foreground">No matching quests.</p>}
-      {!ctx.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Tap + to add one.</p>}
+      {!ctx.tasks.some(isOpen) && <p className="py-6 text-center text-muted-foreground">No quests yet. Add one below.</p>}
     </Block>
   )
 }

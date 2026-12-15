@@ -10,6 +10,7 @@ import * as api from '@/lib/api'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import { Block, Page } from './Block'
+import { QuickAdd } from './QuickAdd'
 import { DayLog } from './DayLog'
 import { Breadcrumb, CommitGroup, SizeBadge, type TreeCtx } from './TaskTree'
 
@@ -172,6 +173,7 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
               )}
               {ts.filter((t) => !committedTs.includes(t)).map(planRow)}
               {ts.length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
+              {canEdit && <QuickAdd ctx={ctx} defaultDay={day} placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} />}
               {!locked &&
                 ts.length > 0 &&
                 (canCommit(state.days, day, today, game.hour, rules) ? (

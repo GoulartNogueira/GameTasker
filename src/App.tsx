@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { AddButton } from '@/components/AddSheet'
+import { AddShortcut } from '@/components/AddSheet'
 import { Celebrations } from '@/components/Celebrations'
 import { CommitSheet } from '@/components/CommitSheet'
 import { Plan } from '@/components/Plan'
@@ -72,7 +72,7 @@ function Game() {
           <LogOut className="size-3" /> Sign out
         </button>
       </div>
-      <AddButton ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />
+      <AddShortcut ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         <div className="mx-auto flex max-w-md">{tabButtons('flex flex-1 flex-col items-center gap-0.5 py-2 text-xs')}</div>
       </nav>
