@@ -10,7 +10,7 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
   return res.data
 }
 
-/** Loads open tasks plus recent history (enough for Today and Review); days from `daysSince` (overdue plans). */
+/** Loads open tasks plus recent history (enough for Today); days from `daysSince` (overdue plans). */
 export async function loadState(sinceDay: string, daysSince: string): Promise<GameState> {
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),

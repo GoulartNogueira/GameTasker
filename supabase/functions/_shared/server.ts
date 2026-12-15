@@ -17,7 +17,6 @@ export function check<T>(res: { data: T | null; error: { message: string } | nul
   return res.data as T
 }
 
-/** The signed-in user calling the function. */
 export async function userId(req: Request): Promise<string> {
   const jwt = req.headers.get('Authorization')?.replace(/^Bearer /, '')
   const { data, error } = jwt ? await db.auth.getUser(jwt) : { data: { user: null }, error: null }

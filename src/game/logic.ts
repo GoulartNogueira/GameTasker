@@ -132,7 +132,6 @@ export function ancestors(tasks: Task[], t: Task): Task[] {
   return out
 }
 
-/** Titles of ancestors, root first. */
 export function ancestry(tasks: Task[], t: Task): string[] {
   return ancestors(tasks, t).map((p) => p.title)
 }
@@ -146,15 +145,17 @@ export function edgePosition(tasks: Task[], parentId: string | null, edge: 'top'
 
 // ---------- Daily loop ----------
 
-export type Phase = 'review' | 'planning' | 'committed' | 'sealed' | 'free'
+export type Phase = 'planning' | 'committed' | 'sealed' | 'free'
 
-/** Oldest previous day whose commitment is still unresolved. */
+/**
+ * Oldest previous day whose commitment is still unresolved. Its open committed tasks show as overdue
+ * ("Done then" can still seal it); the next commit closes it (resolveReview).
+ */
 export function dayToReview(days: Day[], today: string): Day | undefined {
   return days.filter((d) => d.status === 'committed' && d.day < today).sort((a, b) => a.day.localeCompare(b.day))[0]
 }
 
 export function phase(days: Day[], today: string, hour: number, r: Rules): Phase {
-  if (dayToReview(days, today)) return 'review'
   const d = days.find((x) => x.day === today)
   if (!d || d.status === 'planned') return hour < r.commitCutoffHour ? 'planning' : 'free'
   if (d.status === 'committed') return 'committed'
@@ -206,7 +207,6 @@ export function dayTasks(day: Day | undefined, tasks: Task[]): Task[] {
   return [...ts.filter((t) => day.committed_ids.includes(t.id)), ...ts.filter((t) => !day.committed_ids.includes(t.id))]
 }
 
-/** Is `id` part of a locked commitment of this day? */
 export const isCommitted = (d: Day, id: string) => (d.status === 'committed' || d.status === 'sealed') && d.committed_ids.includes(id)
 
 /** Where each task is planned (today or later). */
@@ -217,6 +217,12 @@ export function planIndex(days: Day[], today: string): Map<string, PlanEntry> {
     for (const id of d.task_ids) if (!m.get(id)?.committed) m.set(id, { day: d.day, committed: isCommitted(d, id) })
   }
   return m
+}
+
+/** Open committed tasks of past commitments still unresolved (see dayToReview). */
+export function pendingCommitted(days: Day[], tasks: Task[], today: string): Task[] {
+  const ids = days.filter((d) => d.status === 'committed' && d.day < today).flatMap((d) => d.committed_ids)
+  return tasks.filter((t) => ids.includes(t.id) && isOpen(t))
 }
 
 /**

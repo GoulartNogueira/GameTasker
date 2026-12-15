@@ -20,7 +20,6 @@ const TODOIST_PULL_EVERY = 30_000
 /** Push to Todoist this long after the last local write. */
 const TODOIST_PUSH_DELAY = 2_000
 
-/** What a quick-add produces. */
 export interface Draft {
   title: string
   size: Size
@@ -194,9 +193,7 @@ export function useGame() {
     rename: (id: string, title: string) => patchTask(id, { title }),
     setSize: (id: string, size: Size) => patchTask(id, { size }),
     setNotes: (id: string, notes: string) => patchTask(id, { notes: notes.trim() || null }),
-    /** Project, tags, priority. */
     setMeta: (id: string, patch: Partial<Pick<Task, 'project' | 'tags' | 'priority'>>) => patchTask(id, patch),
-    /** Move `id` to the slot of `overId` among its siblings. */
     reorder(id: string, overId: string) {
       const s = stateRef.current!
       const t = s.tasks.find((x) => x.id === id)!
@@ -223,8 +220,9 @@ export function useGame() {
     complete: (id: string, day?: string) => applyFx(game.completeTask(stateRef.current!, id, day ?? today, new Date(), rules), serverAction({ action: 'complete', id, day })),
     /** Reopen a done task; the server takes back the XP it earned. */
     uncomplete: (id: string) => applyFx(game.uncompleteTask(stateRef.current!, id, {}, rules), serverAction({ action: 'uncomplete', id }), false),
-    /** Commit the picked subset of `day`'s plan; the rest stay as side quests. */
+    /** Commit the picked subset of `day`'s plan; the rest stay as side quests. Closes past commitments first. */
     commit(day: string, ids: string[]) {
+      closePast()
       const s = stateRef.current!
       const err = game.commitError(s, ids, day, today, hour, rules)
       if (err) return toast.error(err)
@@ -249,7 +247,6 @@ export function useGame() {
       )
     },
     skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
-    /** Reorder a day's plan: move `id` to the slot of `overId`. */
     reorderDay(day: string, id: string, overId: string) {
       const d = stateRef.current!.days.find((x) => x.day === day)
       const from = d?.task_ids.indexOf(id) ?? -1
@@ -264,11 +261,22 @@ export function useGame() {
       applyFx(fx, serverAction({ action: 'buyShield' }), false)
       sfx.coin()
     },
-    review(doneIds: string[]) {
-      const s = stateRef.current!
-      const d = game.dayToReview(s.days, today)
-      if (d) applyFx(game.resolveReview(s, d, doneIds, new Date(), rules), serverAction({ action: 'review', doneIds }))
-    },
+  }
+
+  /** Resolve past commitments still open, oldest first: unfinished = broken (streak 0, tasks to the top of their list). */
+  function closePast() {
+    let s = stateRef.current!
+    let n = 0
+    for (let d = game.dayToReview(s.days, today); d; d = game.dayToReview(s.days, today), n++) s = game.applyEffects(s, game.resolveReview(s, d, [], new Date(), rules))
+    if (n === 0) return
+    const next = s
+    // The server resolves the oldest open day per call.
+    run(
+      () => next,
+      async () => {
+        for (let i = 0; i < n; i++) await serverAction({ action: 'review', doneIds: [] })()
+      },
+    )
   }
 
   const todoistActions = {

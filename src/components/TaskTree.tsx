@@ -10,7 +10,7 @@ import type { Day, PlanEntry, Task } from '@/game/types'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import type { Priority } from '@/game/capture'
-import { PRIORITY_CIRCLE, PRIORITY_COLOR } from './QuickAdd'
+import { PRIORITY_CIRCLE, PRIORITY_COLOR, QuickAdd } from './QuickAdd'
 
 export interface TreeCtx {
   tasks: Task[]
@@ -51,15 +51,19 @@ export function SizePicker({ value, onChange, rules }: { value: Size | null; onC
 
 /** Leaf (open or done): S/M/L. Parent: points of its open subtasks, or of all of them once done. */
 export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; rules: Rules }) {
-  if (isLeaf(tasks, task) || !hasChildren(tasks, task)) return task.size ? <span className="w-7 shrink-0 text-center text-xs font-semibold text-muted-foreground">{task.size}</span> : null
+  if (isLeaf(tasks, task) || !hasChildren(tasks, task))
+    return task.size ? (
+      <span className="shrink-0 rounded bg-muted px-1 text-[0.7rem] leading-4 font-semibold text-muted-foreground" title={`${rules.sizes[task.size].label} · ${rules.sizes[task.size].points} pt`}>
+        {task.size}
+      </span>
+    ) : null
   return (
-    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums" title="Sum of subtask points">
+    <span className="shrink-0 rounded bg-muted px-1 text-[0.7rem] leading-4 font-semibold text-muted-foreground tabular-nums" title="Sum of subtask points">
       {isOpen(task) ? subtreePoints(tasks, task, rules) : totalPoints(tasks, task, rules)} pt
     </span>
   )
 }
 
-/** A day's locked commitment, shown as a group inside the day. */
 export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; sealed: boolean; note?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={cn('my-1 rounded-lg border-2 px-2 pb-1', sealed ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30' : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30')}>
@@ -75,11 +79,18 @@ export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; 
   )
 }
 
-/** Unplanned work, clustered by the root task's project. */
 export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
   const groups = groupByProject(children(ctx.tasks, null).filter((t) => visible(ctx, t)))
-  if (groups.length === 1 && groups[0].project === null) return <TaskList parentId={null} ctx={ctx} />
-  return groups.map(({ project, items }) => (
+  const plain = <QuickAdd ctx={ctx} />
+  if (groups.length === 0) return plain
+  if (groups.length === 1 && groups[0].project === null)
+    return (
+      <>
+        <TaskList parentId={null} ctx={ctx} />
+        {plain}
+      </>
+    )
+  const sections = groups.map(({ project, items }) => (
     <details key={project ?? ''} open className="group">
       <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
@@ -87,8 +98,11 @@ export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
         <span className="font-normal">({items.length})</span>
       </summary>
       <TaskList parentId={null} ctx={ctx} only={(t) => t.project === project} />
+      <QuickAdd ctx={ctx} defaultProject={project} placeholder={project ? `Quest in #${project}…` : 'New quest…'} />
     </details>
   ))
+  // Every block ends in an add; without a "No project" group, that's a plain one.
+  return groups.some((g) => g.project === null) ? sections : [...sections, <Fragment key="add">{plain}</Fragment>]
 }
 
 /** Unplanned open leaves, flat, P1 first; tree order inside each priority. */
@@ -103,6 +117,7 @@ export function PriorityGroups({ ctx }: { ctx: TreeCtx }) {
     }
   }
   walk(null)
+  if (leaves.length === 0) return <QuickAdd ctx={ctx} />
   return ([1, 2, 3, 4] as Priority[]).map((p) => {
     const items = leaves.filter((t) => t.priority === p)
     if (items.length === 0) return null
@@ -120,6 +135,7 @@ export function PriorityGroups({ ctx }: { ctx: TreeCtx }) {
             </li>
           ))}
         </ul>
+        <QuickAdd ctx={ctx} defaultPriority={p} placeholder={`P${p} quest…`} />
       </details>
     )
   })
@@ -130,7 +146,7 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   return (
     <span
       className={cn(
-        'flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium',
+        'flex shrink-0 items-center gap-0.5 rounded px-1 text-[0.7rem] leading-4 font-medium',
         plan.committed
           ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
           : plan.day < today
@@ -144,17 +160,11 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   )
 }
 
-/** Quiet second line: #project @tags. Nothing when empty. */
 export function Meta({ task }: { task: Task }) {
   if (!task.project && task.tags.length === 0) return null
-  return (
-    <span className="truncate text-[0.7rem] text-muted-foreground">
-      {[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}
-    </span>
-  )
+  return <span className="min-w-0 truncate">{[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}</span>
 }
 
-/** Clickable ancestor path: each segment opens that parent. */
 export function Breadcrumb({ task, ctx, className }: { task: Task; ctx: TreeCtx; className?: string }) {
   const as = ancestors(ctx.tasks, task)
   if (as.length === 0) return null
@@ -180,7 +190,6 @@ function visible(ctx: TreeCtx, t: Task): boolean {
   return leaves.length === 0 || leaves.some((l) => !ctx.plans.has(l.id))
 }
 
-/** Drag-to-reorder list: `onMove(id, overId)` when an item is dropped on another's slot. Items use useSortableRow. */
 export function SortableList({ ids, onMove, children }: { ids: string[]; onMove: (id: string, overId: string) => void; children: React.ReactNode }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -199,7 +208,6 @@ export function SortableList({ ids, onMove, children }: { ids: string[]; onMove:
   )
 }
 
-/** Props for a SortableList item's <li>, and its drag handle. */
 export function useSortableRow(id: string) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
   return {
@@ -212,7 +220,6 @@ export function useSortableRow(id: string) {
   }
 }
 
-/** Sortable list of open siblings; drag only reorders within the same parent. */
 export function TaskList({ parentId, ctx, only }: { parentId: string | null; ctx: TreeCtx; only?: (t: Task) => boolean }) {
   const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t) && (!only || only(t)))
   if (items.length === 0) return null
@@ -253,13 +260,31 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
   )
 }
 
-/** One task line: [grip] checkbox|chevron · [parent path] title (tap = details) · plan · size. */
-export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, extra }: { task: Task; ctx: TreeCtx; grip?: React.ReactNode; toggle?: React.ReactNode; showPath?: boolean; hidePlan?: boolean; extra?: React.ReactNode }) {
+export function TaskRow({
+  task,
+  ctx,
+  grip,
+  toggle,
+  showPath,
+  hidePlan,
+  extra,
+}: {
+  task: Task
+  ctx: TreeCtx
+  grip?: React.ReactNode
+  toggle?: React.ReactNode
+  showPath?: boolean
+  hidePlan?: boolean
+  extra?: React.ReactNode
+}) {
   const leaf = isLeaf(ctx.tasks, task)
   const done = !isOpen(task)
   // A done task without subtasks can be reopened (its XP is taken back).
   const parent = hasChildren(ctx.tasks, task)
   const reopenable = done && !parent
+  const plan = leaf && !done && !hidePlan ? ctx.plans.get(task.id) : undefined
+  const size = <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
+  const meta = !!(plan || task.size || parent || task.project || task.tags.length)
   return (
     <div className="flex min-h-11 items-center gap-1.5 rounded-md bg-background">
       {grip}
@@ -274,17 +299,21 @@ export function TaskRow({ task, ctx, grip, toggle, showPath, hidePlan, extra }: 
       )}
       <div className="min-w-0 flex-1 px-1">
         {showPath && <Breadcrumb task={task} ctx={ctx} />}
-        <button className="flex w-full min-w-0 flex-col py-1 text-left" onClick={() => ctx.openTask(task.id)}>
+        <button className="flex w-full min-w-0 flex-col gap-0.5 py-1 text-left" onClick={() => ctx.openTask(task.id)}>
           <span className="flex w-full min-w-0 items-center gap-1">
             <span className={cn('truncate', done && 'text-muted-foreground line-through', parent && 'font-medium')}>{task.title}</span>
             {task.notes && <NotebookText className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has notes" />}
           </span>
-          <Meta task={task} />
+          {meta && (
+            <span className="flex min-w-0 items-center gap-1.5 text-[0.7rem] text-muted-foreground">
+              <PlanBadge plan={plan} today={ctx.today} />
+              {size}
+              <Meta task={task} />
+            </span>
+          )}
         </button>
       </div>
-      {leaf && !done && !hidePlan && <PlanBadge plan={ctx.plans.get(task.id)} today={ctx.today} />}
       {extra}
-      <SizeBadge task={task} tasks={ctx.tasks} rules={ctx.rules} />
     </div>
   )
 }

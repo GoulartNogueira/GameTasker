@@ -39,7 +39,6 @@ export function useNames(tasks: Task[]) {
   }, [tasks])
 }
 
-/** Removable chip. */
 export function Chip({ icon, label, className, onRemove }: { icon?: React.ReactNode; label: React.ReactNode; className?: string; onRemove?: () => void }) {
   return (
     <span className={cn('inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs', className)}>
@@ -212,12 +211,11 @@ export function SmartInput({
   )
 }
 
-/** Remove a token's text (and one adjacent space) from `text`. */
 function cut(text: string, t: Token) {
   return (text.slice(0, t.start) + text.slice(t.end)).replace(/\s{2,}/g, ' ').trim()
 }
 
-type Picks = { day?: string | null; size?: Size; priority?: Priority }
+type Picks = { day?: string | null; size?: Size; priority?: Priority; project?: string | null }
 
 /**
  * Collapsed: a single quiet input. Focused: shortcuts get highlighted and a row of
@@ -227,6 +225,8 @@ export function QuickAdd({
   ctx,
   parentId = null,
   defaultDay,
+  defaultProject,
+  defaultPriority,
   placeholder = 'New quest…',
   autoFocus,
   onCancel,
@@ -235,6 +235,9 @@ export function QuickAdd({
   parentId?: string | null
   /** Day the new task is planned for unless the user says otherwise. */
   defaultDay?: string
+  /** Traits of the block this input sits in; typed shortcuts and picks override them. */
+  defaultProject?: string | null
+  defaultPriority?: Priority
   placeholder?: string
   autoFocus?: boolean
   /** Called when the user leaves the empty input. */
@@ -254,7 +257,8 @@ export function QuickAdd({
 
   const day = cap.day ?? (picks.day !== undefined ? picks.day : defaultDay) ?? null
   const size = cap.size ?? picks.size ?? 'M'
-  const priority = cap.priority ?? picks.priority ?? 4
+  const priority = cap.priority ?? picks.priority ?? defaultPriority ?? 4
+  const project = cap.project ?? (picks.project !== undefined ? picks.project : defaultProject) ?? undefined
 
   // Collapse when the user taps elsewhere with nothing typed (menus live in portals).
   // On click, not pointerdown: the tapped element gets its click before the layout shifts.
@@ -292,12 +296,13 @@ export function QuickAdd({
   }
   const insert = (sigil: '#' | '@') => {
     const t = sigil === '#' ? token('project') : undefined
+    if (sigil === '#') setPicks({ ...picks, project: null })
     setText((t ? cut(text, t) : text).replace(/\s*$/, text ? ' ' : '') + sigil)
     focusEnd()
   }
   const submit = () => {
     if (!cap.title) return
-    const id = actions.addTask({ title: cap.title, size, priority, project: cap.project, tags: cap.tags }, parentId)
+    const id = actions.addTask({ title: cap.title, size, priority, project, tags: cap.tags }, parentId)
     if (day) actions.plan([id], day)
     setText('')
     setIgnored(new Set())
@@ -374,8 +379,8 @@ export function QuickAdd({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {projToken ? (
-            <Chip icon={<Hash className="size-3 text-muted-foreground" />} label={projToken.value} onRemove={() => dismiss(projToken)} />
+          {project ? (
+            <Chip icon={<Hash className="size-3 text-muted-foreground" />} label={project} onRemove={() => (projToken ? dismiss(projToken) : setPicks({ ...picks, project: null }))} />
           ) : (
             <Button type="button" size="xs" variant="outline" aria-label="Project" title="Project (type #)" onClick={() => insert('#')}>
               <Hash />

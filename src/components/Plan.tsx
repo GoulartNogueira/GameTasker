@@ -9,6 +9,8 @@ import type { Day, GameState, Task } from '@/game/types'
 import * as api from '@/lib/api'
 import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
+import { Block, Page } from './Block'
+import { QuickAdd } from './QuickAdd'
 import { DayLog } from './DayLog'
 import { Breadcrumb, CommitGroup, SizeBadge, type TreeCtx } from './TaskTree'
 
@@ -109,123 +111,125 @@ export function Plan({ game, state, ctx, day, setDay, onCommit }: { game: Game; 
     </div>
   )
 
-  // Unplanned (or overdue) work, grouped by root quest.
   const roots = state.tasks.filter((t) => t.parent_id === null && isOpen(t)).sort((a, b) => a.position - b.position)
   const groups = roots.map((r) => ({ root: r, project: r.project, leaves: openLeaves(state.tasks, r).filter((l) => (ctx.plans.get(l.id)?.day ?? '') < today) })).filter((g) => g.leaves.length > 0)
   const byProject = groupByProject(groups)
 
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-3 p-4 pb-24">
-      <CellCtx value={cell}>
-        <Calendar
-          mode="single"
-          required
-          weekStartsOn={1}
-          fixedWeeks
-          month={month}
-          onMonthChange={setMonth}
-          selected={parseISO(day)}
-          onSelect={(d) => setDay(ymd(d))}
-          components={{ DayButton: DayCell }}
-          className="w-full p-0 [--cell-size:--spacing(11)]"
-          classNames={{ root: 'w-full' }}
-        />
-      </CellCtx>
+    <Page
+      main={
+        <>
+          <CellCtx value={cell}>
+            <Calendar
+              mode="single"
+              required
+              weekStartsOn={1}
+              fixedWeeks
+              month={month}
+              onMonthChange={setMonth}
+              selected={parseISO(day)}
+              onSelect={(d) => setDay(ymd(d))}
+              components={{ DayButton: DayCell }}
+              className="w-full p-0 [--cell-size:--spacing(11)]"
+              classNames={{ root: 'w-full' }}
+            />
+          </CellCtx>
 
-      {shown.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <span>
-            Kept{' '}
-            <b className="text-foreground">
-              {sum('committedDone')}/{sum('committed')}
-            </b>{' '}
-            committed pt
-            {sum('committed') > 0 && ` (${Math.round((100 * sum('committedDone')) / sum('committed'))}%)`}
-          </span>
-          <span>
-            <b className="text-foreground">{sum('done')}</b> pt done
-          </span>
-          {sealed > 0 && <span>🏆 {sealed}</span>}
-          <span className="ml-auto flex items-center gap-0.5" aria-hidden>
-            less
-            {HEAT.map((c, i) => (
-              <span key={i} className={cn('size-2.5 rounded-sm', c || 'bg-muted/40')} />
-            ))}
-            more
-          </span>
-        </div>
-      )}
-
-      {day < today ? (
-        <DayLog day={day} row={hist.days.find((d) => d.day === day)} stats={stats.get(day)} tasks={hist.tasks} ctx={ctx} />
-      ) : (
-        <section className="rounded-xl border p-3">
-          <h2 className="mb-1 flex items-center gap-2 font-bold">
-            {dayLabel(day, today)}
-            <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{points(ts.filter(isOpen), rules)} pt left</span>
-          </h2>
-          {committedTs.length > 0 && (
-            <CommitGroup tasks={committedTs} sealed={row?.status === 'sealed'}>
-              {committedTs.map(planRow)}
-            </CommitGroup>
+          {shown.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+              <span>
+                Kept{' '}
+                <b className="text-foreground">
+                  {sum('committedDone')}/{sum('committed')}
+                </b>{' '}
+                committed pt
+                {sum('committed') > 0 && ` (${Math.round((100 * sum('committedDone')) / sum('committed'))}%)`}
+              </span>
+              <span>
+                <b className="text-foreground">{sum('done')}</b> pt done
+              </span>
+              {sealed > 0 && <span>🏆 {sealed}</span>}
+              <span className="ml-auto flex items-center gap-0.5" aria-hidden>
+                less
+                {HEAT.map((c, i) => (
+                  <span key={i} className={cn('size-2.5 rounded-sm', c || 'bg-muted/40')} />
+                ))}
+                more
+              </span>
+            </div>
           )}
-          {ts.filter((t) => !committedTs.includes(t)).map(planRow)}
-          {ts.length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
-          {!locked &&
-            ts.length > 0 &&
-            (canCommit(state.days, day, today, game.hour, rules) ? (
-              <Button className="mt-2 w-full" onClick={() => onCommit(day)}>
-                🔒 Commit {dayLabel(day, today).toLowerCase()}…
-              </Button>
-            ) : (
-              canEdit && (
-                <p className="mt-1 text-xs text-muted-foreground">{day === today ? `Commit window closed at ${rules.commitCutoffHour}:00.` : 'You can commit this plan from the day before.'}</p>
-              )
-            ))}
-        </section>
-      )}
+        </>
+      }
+      side={
+        <>
+          {day < today ? (
+            <DayLog day={day} row={hist.days.find((d) => d.day === day)} stats={stats.get(day)} tasks={hist.tasks} ctx={ctx} />
+          ) : (
+            <Block title={dayLabel(day, today)} aside={`${points(ts.filter(isOpen), rules)} pt left`}>
+              {committedTs.length > 0 && (
+                <CommitGroup tasks={committedTs} sealed={row?.status === 'sealed'}>
+                  {committedTs.map(planRow)}
+                </CommitGroup>
+              )}
+              {ts.filter((t) => !committedTs.includes(t)).map(planRow)}
+              {ts.length === 0 && <p className="text-sm text-muted-foreground">Nothing planned yet. Add quests below.</p>}
+              {canEdit && <QuickAdd ctx={ctx} defaultDay={day} placeholder={`Quest for ${dayLabel(day, today).toLowerCase()}…`} />}
+              {!locked &&
+                ts.length > 0 &&
+                (canCommit(state.days, day, today, game.hour, rules) ? (
+                  <Button className="mt-2 w-full" onClick={() => onCommit(day)}>
+                    🔒 Commit {dayLabel(day, today).toLowerCase()}…
+                  </Button>
+                ) : (
+                  canEdit && (
+                    <p className="mt-1 text-xs text-muted-foreground">{day === today ? `Commit window closed at ${rules.commitCutoffHour}:00.` : 'You can commit this plan from the day before.'}</p>
+                  )
+                ))}
+            </Block>
+          )}
 
-      {canEdit && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Add to {dayLabel(day, today).toLowerCase()}</h3>
-          {groups.length === 0 && <p className="text-sm text-muted-foreground">Everything is planned. 🎉</p>}
-          {byProject.map(({ project, items }) => (
-            <Fragment key={project ?? ''}>
-              {byProject.length > 1 && <h4 className="mt-1 text-xs font-semibold text-muted-foreground">{project ? `#${project}` : 'No project'}</h4>}
-              {items.map(({ root, leaves }) => (
-                <div key={root.id} className="rounded-lg border px-2">
-                  {!isLeaf(state.tasks, root) && (
-                    <div className="flex min-h-10 items-center gap-2 border-b">
-                      <span className="flex-1 truncate font-medium">{root.title}</span>
-                      {leaves.length > 1 && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            actions.plan(
-                              leaves.map((l) => l.id),
-                              day,
-                            )
-                          }
-                        >
-                          <Plus /> All {points(leaves, rules)}pt
-                        </Button>
+          {canEdit && (
+            <Block title={`Add to ${dayLabel(day, today).toLowerCase()}`} hint="Not planned and overdue quests. Tap to plan.">
+              {groups.length === 0 && <p className="text-sm text-muted-foreground">Everything is planned. 🎉</p>}
+              {byProject.map(({ project, items }) => (
+                <Fragment key={project ?? ''}>
+                  {byProject.length > 1 && <h4 className="mt-1 text-xs font-semibold text-muted-foreground">{project ? `#${project}` : 'No project'}</h4>}
+                  {items.map(({ root, leaves }) => (
+                    <div key={root.id} className="rounded-lg border px-2">
+                      {!isLeaf(state.tasks, root) && (
+                        <div className="flex min-h-10 items-center gap-2 border-b">
+                          <span className="flex-1 truncate font-medium">{root.title}</span>
+                          {leaves.length > 1 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                actions.plan(
+                                  leaves.map((l) => l.id),
+                                  day,
+                                )
+                              }
+                            >
+                              <Plus /> All {points(leaves, rules)}pt
+                            </Button>
+                          )}
+                        </div>
                       )}
+                      {leaves.map((l) => (
+                        <button key={l.id} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => actions.plan([l.id], day)}>
+                          <Plus className="size-4 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate">{l.id === root.id ? l.title : [...ancestry(state.tasks, l).slice(1), l.title].join(' › ')}</span>
+                          <SizeBadge task={l} tasks={state.tasks} rules={rules} />
+                        </button>
+                      ))}
                     </div>
-                  )}
-                  {leaves.map((l) => (
-                    <button key={l.id} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => actions.plan([l.id], day)}>
-                      <Plus className="size-4 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate">{l.id === root.id ? l.title : [...ancestry(state.tasks, l).slice(1), l.title].join(' › ')}</span>
-                      <SizeBadge task={l} tasks={state.tasks} rules={rules} />
-                    </button>
                   ))}
-                </div>
+                </Fragment>
               ))}
-            </Fragment>
-          ))}
-        </section>
-      )}
-    </main>
+            </Block>
+          )}
+        </>
+      }
+    />
   )
 }

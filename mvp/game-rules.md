@@ -24,14 +24,12 @@ L shows a hint: "Split me?" (adds subtasks).
 Day boundaries: America/Sao_Paulo.
 ```mermaid
 stateDiagram-v2
-    [*] --> Review: previous day has unresolved commitments
-    [*] --> Planning: nothing to review (before cutoff, or committed the day before)
-    [*] --> Free: nothing to review (after cutoff)
-    Review --> Planning
+    [*] --> Planning: before cutoff
+    [*] --> Free: after cutoff
     Planning --> Committed: Commit (before cutoff)
     Planning --> Free: cutoff passes / skip
-    Committed --> Sealed: all committed done
-    Committed --> Broken: resolved in Review with any not done
+    Committed --> Sealed: all committed done (also "Done then" on a later day)
+    Committed --> Broken: next commit while any undone
 ```
 
 ## Planning
@@ -55,11 +53,10 @@ stateDiagram-v2
 - Committed task done → base × commit multiplier. All done → seal bonus + streak +1.
 - Every XP gain × streak multiplier × XP multiplier (rounded).
 
-## Review (next app open)
-For each committed task left undone from a previous day, user answers:
-- **Done** → completed on that day, gets committed XP (forgot to tick).
-- **Not done** → goes to the **top** of its sibling list.
-Then the day resolves: all done = sealed, else broken (streak → 0, no XP loss).
+## Unfinished commitment (no separate screen)
+Committed tasks left undone show in **Overdue** (🔒) the next days, while that day stays open:
+- **Done then** → completed on that day, gets committed XP; the last one seals it (forgot to tick).
+- The day closes as **broken** (streak → 0, no XP loss, undone tasks to the **top** of their list) on the next commit (the commit sheet warns).
 
 Skipped commitment: no penalty, no bonuses.
 

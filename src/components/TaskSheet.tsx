@@ -12,7 +12,6 @@ import { AtSign, Flag, Hash } from 'lucide-react'
 import { Chip, PRIORITY_COLOR, QuickAdd, SmartInput, useNames } from './QuickAdd'
 import { Breadcrumb, SizePicker, TaskRow, type TreeCtx } from './TaskTree'
 
-/** Bottom sheet with everything about one task: title, size, plan, subtasks, delete. */
 export function TaskSheet({ id, ctx, onClose }: { id: string | null; ctx: TreeCtx; onClose: () => void }) {
   const task = id ? ctx.tasks.find((t) => t.id === id) : undefined
   return (
