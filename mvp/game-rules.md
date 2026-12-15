@@ -1,6 +1,6 @@
 # Game Rules
 
-All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules()`, so upgrades/classes can change them later without touching game logic. Values marked ❓ are first guesses.
+All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules(progress)`, so level perks and artifacts change them without touching game logic. Values marked ❓ are first guesses.
 
 ## Tasks
 - Infinite subtask nesting. Only **leaf** tasks (no open children) have a size, can be committed and earn task XP.
@@ -51,7 +51,7 @@ stateDiagram-v2
 - Pick leaf tasks from the day's plan; points sum ≤ capacity.
 - After committing, the picked list is locked. Any other task done that day is a "side quest" (base XP).
 - Committed task done → base × commit multiplier. All done → seal bonus + streak +1.
-- Every XP gain × streak multiplier (rounded).
+- Every XP gain × streak multiplier × XP multiplier (rounded).
 
 ## Unfinished commitment (no separate screen)
 Committed tasks left undone show in **Overdue** (🔒) the next days, while that day stays open:
@@ -63,7 +63,43 @@ Skipped commitment: no penalty, no bonuses.
 ## Level
 Level n → n+1 costs `100 × n` XP. Header always shows level, XP bar, streak 🔥.
 
-## Progression (post-MVP)
-- **Upgrades** raise parameters: capacity, commit multiplier, earlier-commit bonus, streak cap.
-- **Classes** fit organization styles and unlock skills, e.g. weekly streak shield, drop a committed task.
-- ❓ Currency for upgrades (gold, level unlocks, or both).
+## Progression
+Passive: nothing to allocate, so no decision paralysis. Defined in `src/game/progression.ts`; `getRules({ level, seals })` folds it into the rules on client and server. Everything is derived from the XP ledger: no extra storage.
+
+```mermaid
+flowchart LR
+  T[Task done] -->|XP + coins| L[Level] -->|auto| P[Level perks]
+  Q[Commitment sealed] -->|chest: coins| C[Coins]
+  Q -->|Nth chest| A[Artifacts]
+  T --> C -->|only choice| S[Streak Shield]
+  P & A --> R[getRules]
+```
+
+### Level perks (automatic)
+| Lv | Perk |
+|---|---|
+| 3 | +2 capacity |
+| 5 | +0.5 commit multiplier |
+| 7 | +0.5 streak cap |
+| 10 | +2 capacity |
+| 13 | +20 seal XP |
+| 16 | +0.5 commit multiplier |
+
+### Artifacts (dropped by the Nth sealed chest, cumulative)
+| Chest | Artifact |
+|---|---|
+| 1 | 🪶 +10% coins |
+| 3 | 🕯️ Ember: a broken streak keeps half |
+| 5 | 🧭 +10 quest XP |
+| 8 | 🍀 +20% coins |
+| 12 | 🏺 +1 h commit window |
+| 18 | 👑 +0.25 commit multiplier |
+| 25 | 🥚 +10% XP |
+
+### Coins ❓
+- **Task**: `size (S 2 / M 5 / L 12) × priority (p1 ×2, p2 ×1.5, p3 ×1.25, p4 ×1) × roll 0.5–1.5 × coin multiplier`, min 1. Quest (parent auto-complete): +5.
+- **Chest** (seal): `(10 + base coins of every committed task) × roll 0.75–1.25 × coin multiplier`.
+- The roll is a hash of `task id + day` (chest: day): client and server agree; re-completing can't re-roll. Un-complete takes the coins back.
+
+### Streak Shield (the only purchase)
+150 🪙, hold up to 3. Used up automatically when a commitment breaks with streak > 0: the streak stays. Scarce on purpose: it weakens the pre-commitment bet.

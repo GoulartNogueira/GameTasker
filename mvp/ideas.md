@@ -17,11 +17,8 @@ The commit chest (`Celebrations.tsx`) gets one keyhole per committed task; each 
 - Simplest: an Edge Function `/api/tasks` that checks a hashed token from `api_tokens` and uses the service role, scoped to that user. Keeps game logic consistency if completions go through it (port `completeTask` or move actions to Postgres RPCs — see `tech.md`).
 - Prerequisite for Telegram bot, Habitica sync, widget.
 
-## 4. Gamification: skill tree / stats
-Points earned per level (or gold from XP) spent on upgrades. `rules.ts` already reads through `getRules()` — upgrades just override parameters.
-- Candidates: commit multiplier +0.5, capacity +2, streak cap +0.5, **forgiving streak** (seal at ≥80% done), **undo commit** (1×/week), extra review grace day.
-- Data: `upgrades(user_id, key, level)`; `getRules(upgrades)` folds them in. Keep a respec option — ADHD-friendly, no regret.
-- Caution: "undo commit" and "forgiving streak" weaken the core pre-commitment bet; make them scarce (charges), not permanent.
+## 4. Gamification — ✅ passive version shipped
+See `game-rules.md` → Progression. Kept deliberately choice-free (ADHD-friendly). Tune perk levels and artifact chests after real use.
 
 ## 5. Better authentication
 Email OTP is fine for one user. Add Google/Passkeys via Supabase Auth providers (config only, no code beyond a button). Passkeys fit the installed PWA best.
@@ -33,3 +30,14 @@ Email OTP is fine for one user. Add Google/Passkeys via Supabase Auth providers 
 
 ## 7. Habitica integration
 - Habitica API: push completions as "To-Do" scoring to earn Habitica rewards. Questionable value: two competing game economies. Consider only if the owner keeps a Habitica party/social reason.
+
+## 8. Progression ideas (game-mechanic changes, not built)
+Only add choices that change how the day is played, never menus of stats. Ordered by value ÷ effort.
+- **Bigger promise, bigger chest**: committing above a threshold (e.g. ≥ 80% of capacity) upgrades the chest tier (more coins, earlier artifact). The commit decision is the only lever.
+- **Streak decay instead of reset**: base rule `streakKeep = 0.5` for everyone (now an artifact); shields then only matter for long streaks.
+- **Daily bounty**: one open task marked 💎 each morning (`roll(user + day)`), double coins if done today.
+- **Drop a committed task**: spend coins to remove one committed task (1×/week), instead of breaking. Weakens commitment; keep expensive.
+- **Coin sinks without choices**: cosmetic chest skins / header titles unlocked by total coins earned, not spent.
+- **Achievements** with one-time coins (first seal, 7-day streak, 100 tasks), derived from the ledger.
+- **Classes** (one choice at level 5, e.g. Knight: commit ×+0.5 / Ranger: side quests +50% XP). Only if the passive tracks feel flat.
+- Rejected for now: skill trees, stat allocation, equipment slots, selling — too many decisions (tried and removed).

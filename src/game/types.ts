@@ -36,13 +36,16 @@ export interface PlanEntry {
   committed: boolean
 }
 
-export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete'
+/** shield_buy = a Streak Shield bought (coins only); shield = one used up instead of breaking the streak. */
+export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete' | 'shield_buy' | 'shield'
 
 export interface XpEvent {
   day: string
   amount: number
   reason: XpReason
   task_id: string | null
+  /** Coins gained (or spent, negative) with this event. */
+  coins?: number
 }
 
 /** Points of a past (or current) day. Committed = locked promise; done = all sized leaves finished that day. */
@@ -59,6 +62,11 @@ export interface GameState {
   days: Day[]
   xp: number
   streak: number
+  coins: number
+  /** Sealed commitments ever: each chest may drop an artifact. */
+  seals: number
+  /** Streak Shields owned. */
+  shields: number
 }
 
 /** Changes produced by a game action; applied locally and persisted. */

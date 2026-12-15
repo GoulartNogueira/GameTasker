@@ -1,5 +1,6 @@
-// All game numbers live here. Always read them through getRules() so that
-// upgrades/classes (post-MVP) can override them without touching game logic.
+// All game numbers live here. Always read them through getRules(progress) so that
+// level perks and artifacts change them without touching game logic.
+import { artifactsAt, perksAt } from './progression.ts'
 
 export type Size = 'S' | 'M' | 'L'
 
@@ -16,6 +17,15 @@ export interface Rules {
   streakMultiplierCap: number
   /** Level n -> n+1 costs levelBase * n XP. */
   levelBase: number
+  /** Every XP gain × this. */
+  xpMultiplier: number
+  /** Coins: base per size × priority factor × random 0.5-1.5 × coinMultiplier (at least 1). */
+  coins: { size: Record<Size, number>; priority: Record<1 | 2 | 3 | 4, number>; quest: number; chestBase: number }
+  coinMultiplier: number
+  /** Share of the streak kept when a commitment breaks (rounded down). */
+  streakKeep: number
+  /** A Streak Shield is used up instead of breaking the streak. */
+  shield: { price: number; max: number }
 }
 
 export const BASE_RULES: Rules = {
@@ -33,8 +43,17 @@ export const BASE_RULES: Rules = {
   streakStep: 0.1,
   streakMultiplierCap: 2,
   levelBase: 100,
+  xpMultiplier: 1,
+  coins: { size: { S: 2, M: 5, L: 12 }, priority: { 1: 2, 2: 1.5, 3: 1.25, 4: 1 }, quest: 5, chestBase: 10 },
+  coinMultiplier: 1,
+  streakKeep: 0,
+  shield: { price: 150, max: 3 },
 }
 
-export function getRules(): Rules {
-  return BASE_RULES
+/** Base rules with the perks of `level` and the artifacts of `seals` sealed chests. */
+export function getRules(progress?: { level: number; seals: number }): Rules {
+  if (!progress) return BASE_RULES
+  const r = structuredClone(BASE_RULES)
+  for (const p of [...perksAt(progress.level), ...artifactsAt(progress.seals)]) p.apply(r)
+  return r
 }

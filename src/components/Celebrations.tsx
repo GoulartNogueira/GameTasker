@@ -1,5 +1,6 @@
 import confetti from 'canvas-confetti'
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { LEVEL_PERKS } from '@/game/progression'
 import { current, dismiss, subscribe, type Celebration } from '@/lib/fx'
 import { sfx } from '@/lib/sfx'
 import { cn } from '@/lib/utils'
@@ -91,6 +92,7 @@ function SealView({ c }: { c: Extract<Celebration, { kind: 'seal' }> }) {
   const total = c.loot.reduce((s, l) => s + l.amount, 0)
   const [open, setOpen] = useState(false)
   const shown = useCountUp(total, 900, 1400)
+  const coinsShown = useCountUp(c.coins, 1100, 1400)
   useEffect(() => {
     const a = setTimeout(() => {
       setOpen(true)
@@ -116,9 +118,15 @@ function SealView({ c }: { c: Extract<Celebration, { kind: 'seal' }> }) {
           })}
       </div>
       <p className="relative mt-4 text-4xl font-black text-amber-300 tabular-nums drop-shadow">+{shown} XP</p>
+      {c.coins > 0 && <p className="rise relative text-xl font-bold text-yellow-200 tabular-nums" style={{ animationDelay: '900ms' }}>+{coinsShown} 🪙</p>}
       <p className="rise relative text-sm text-white/80" style={{ animationDelay: '1000ms' }}>
         Day sealed · 🔥 {c.streak}
       </p>
+      {c.artifact && (
+        <p className="rise relative mt-2 rounded-lg bg-violet-500/30 px-3 py-1 text-sm" style={{ animationDelay: '1200ms' }}>
+          <span className="text-lg">{c.artifact.icon}</span> New artifact: <b>{c.artifact.name}</b> · {c.artifact.desc}
+        </p>
+      )}
       <ul className="relative mt-3 w-full max-w-xs space-y-1 text-sm">
         {c.loot.map((l, i) => (
           <li key={i} className="rise flex justify-between gap-3 rounded-md bg-white/10 px-2 py-1" style={{ animationDelay: `${1000 + i * 120}ms` }}>
@@ -132,6 +140,7 @@ function SealView({ c }: { c: Extract<Celebration, { kind: 'seal' }> }) {
 }
 
 function LevelView({ c }: { c: Extract<Celebration, { kind: 'level' }> }) {
+  const perk = LEVEL_PERKS.find((p) => p.level === c.level)
   useEffect(() => {
     sfx.level()
     const opts = { particleCount: 40, spread: 70, startVelocity: 45, shapes: ['star' as const], colors: ['#ffd34d', '#a78bfa', '#38bdf8'], disableForReducedMotion: true, zIndex: 70 }
@@ -153,6 +162,11 @@ function LevelView({ c }: { c: Extract<Celebration, { kind: 'level' }> }) {
       <p className="rise relative text-white/80" style={{ animationDelay: '500ms' }}>
         You reached level {c.level}!
       </p>
+      {perk && (
+        <p className="rise relative mt-2 rounded-lg bg-violet-500/30 px-3 py-1 text-sm" style={{ animationDelay: '800ms' }}>
+          <span className="text-lg">{perk.icon}</span> <b>{perk.name}</b> · {perk.desc}
+        </p>
+      )}
     </>
   )
 }

@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { CalendarDays, ListTodo, LogOut } from 'lucide-react'
+import { CalendarDays, ListTodo, LogOut, Swords } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AddShortcut } from '@/components/AddSheet'
 import { Celebrations } from '@/components/Celebrations'
@@ -8,6 +8,7 @@ import { Plan } from '@/components/Plan'
 import { TaskSheet } from '@/components/TaskSheet'
 import type { TreeCtx } from '@/components/TaskTree'
 import { Header } from '@/components/Header'
+import { Hero } from '@/components/Hero'
 import { Login } from '@/components/Login'
 import { Today } from '@/components/Today'
 import { Toaster } from '@/components/ui/sonner'
@@ -49,6 +50,7 @@ function Game() {
   const tabs = [
     { id: '', label: 'Quests', icon: ListTodo },
     { id: 'plan', label: 'Plan', icon: CalendarDays },
+    { id: 'hero', label: 'Hero', icon: Swords },
   ]
   const tabButtons = (className: string) =>
     tabs.map((t) => (
@@ -59,8 +61,10 @@ function Game() {
     ))
   return (
     <>
-      <Header xp={state.xp} streak={state.streak} rules={game.rules} nav={tabButtons('flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-muted')} />
-      {page === 'plan' ? (
+      <Header xp={state.xp} streak={state.streak} coins={state.coins} rules={game.rules} onHero={() => go('hero')} nav={tabButtons('flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-muted')} />
+      {page === 'hero' ? (
+        <Hero game={game} state={state} />
+      ) : page === 'plan' ? (
         <Plan game={game} state={state} ctx={ctx} day={planDay} setDay={(d) => replace(`plan/${d}`)} onCommit={setCommitDay} />
       ) : (
         <Today game={game} state={state} ctx={ctx} onPlan={(d) => go(`plan/${d}`)} onCommit={setCommitDay} />
@@ -72,7 +76,7 @@ function Game() {
           <LogOut className="size-3" /> Sign out
         </button>
       </div>
-      <AddShortcut ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />
+      {page !== 'hero' && <AddShortcut ctx={ctx} defaultDay={page === 'plan' && planDay >= today ? planDay : undefined} />}
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         <div className="mx-auto flex max-w-md">{tabButtons('flex flex-1 flex-col items-center gap-0.5 py-2 text-xs')}</div>
       </nav>
