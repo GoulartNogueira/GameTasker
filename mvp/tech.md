@@ -8,6 +8,9 @@
 | Backend | Supabase: Postgres + RLS, email OTP auth. Edge Functions (Deno): `game` (XP), `todoist` (sync). |
 | Tests | Vitest on pure game logic |
 
+## Code style
+All code is written and maintained by AI. Comments only for what the code can't say: why, rules, races, non-obvious constraints. Never restate the code.
+
 ## Structure
 - `src/game/rules.ts` — every game number; read via `getRules()`.
 - `src/game/capture.ts` — parses quick-add shortcuts (dictionary + whole-word regex, accent-insensitive).

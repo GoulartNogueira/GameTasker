@@ -7,7 +7,6 @@ import type { Game } from '@/hooks/useGame'
 import { cn, dayLabel } from '@/lib/utils'
 import { Breadcrumb, type TreeCtx } from './TaskTree'
 
-/** Pick which of the day's planned tasks become the (locked) commitment. */
 export function CommitSheet({ day, game, ctx, onClose }: { day: string | null; game: Game; ctx: TreeCtx; onClose: () => void }) {
   return (
     <Dialog.Root open={!!day} onOpenChange={(o) => !o && onClose()}>

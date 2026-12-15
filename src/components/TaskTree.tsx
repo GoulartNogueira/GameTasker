@@ -64,7 +64,6 @@ export function SizeBadge({ task, tasks, rules }: { task: Task; tasks: Task[]; r
   )
 }
 
-/** A day's locked commitment, shown as a group inside the day. */
 export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; sealed: boolean; note?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={cn('my-1 rounded-lg border-2 px-2 pb-1', sealed ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30' : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30')}>
@@ -80,7 +79,6 @@ export function CommitGroup({ tasks, sealed, note, children }: { tasks: Task[]; 
   )
 }
 
-/** Unplanned work, clustered by the root task's project. */
 export function ProjectGroups({ ctx }: { ctx: TreeCtx }) {
   const groups = groupByProject(children(ctx.tasks, null).filter((t) => visible(ctx, t)))
   if (groups.length === 1 && groups[0].project === null) return <TaskList parentId={null} ctx={ctx} />
@@ -149,13 +147,11 @@ export function PlanBadge({ plan, today }: { plan: PlanEntry | undefined; today:
   )
 }
 
-/** #project @tags, or nothing. */
 export function Meta({ task }: { task: Task }) {
   if (!task.project && task.tags.length === 0) return null
   return <span className="min-w-0 truncate">{[task.project && `#${task.project}`, ...task.tags.map((t) => `@${t}`)].filter(Boolean).join(' ')}</span>
 }
 
-/** Clickable ancestor path: each segment opens that parent. */
 export function Breadcrumb({ task, ctx, className }: { task: Task; ctx: TreeCtx; className?: string }) {
   const as = ancestors(ctx.tasks, task)
   if (as.length === 0) return null
@@ -181,7 +177,6 @@ function visible(ctx: TreeCtx, t: Task): boolean {
   return leaves.length === 0 || leaves.some((l) => !ctx.plans.has(l.id))
 }
 
-/** Drag-to-reorder list: `onMove(id, overId)` when an item is dropped on another's slot. Items use useSortableRow. */
 export function SortableList({ ids, onMove, children }: { ids: string[]; onMove: (id: string, overId: string) => void; children: React.ReactNode }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -200,7 +195,6 @@ export function SortableList({ ids, onMove, children }: { ids: string[]; onMove:
   )
 }
 
-/** Props for a SortableList item's <li>, and its drag handle. */
 export function useSortableRow(id: string) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
   return {
@@ -213,7 +207,6 @@ export function useSortableRow(id: string) {
   }
 }
 
-/** Sortable list of open siblings; drag only reorders within the same parent. */
 export function TaskList({ parentId, ctx, only }: { parentId: string | null; ctx: TreeCtx; only?: (t: Task) => boolean }) {
   const items = children(ctx.tasks, parentId).filter((t) => visible(ctx, t) && (!only || only(t)))
   if (items.length === 0) return null
@@ -254,10 +247,6 @@ function TaskNode({ task, ctx }: { task: Task; ctx: TreeCtx }) {
   )
 }
 
-/**
- * One task: [grip] checkbox|chevron · title (tap = details) · [extra actions].
- * Second line, metadata: planned day · size · #project @tags (absent when empty).
- */
 export function TaskRow({
   task,
   ctx,

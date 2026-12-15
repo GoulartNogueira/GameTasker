@@ -7,11 +7,7 @@ const TONE = {
   muted: 'border border-dashed text-muted-foreground',
 }
 
-/**
- * A titled card: the building block of every list section (Overdue, a day, Later, Not planned…).
- * `aside` sits at the right of the title; `hint` under it. Collapsible blocks use <details> (no `aside`:
- * controls inside a <summary> would toggle it).
- */
+/** Titled card for every list section. Collapsible ones take no `aside`: controls inside <summary> would toggle it. */
 export function Block({
   title,
   count,
@@ -59,7 +55,6 @@ export function Block({
   )
 }
 
-/** Page shell: one column on phones; two (main + side) from tablet width up, so desktop isn't a thin strip. */
 export function Page({ main, side }: { main: React.ReactNode; side?: React.ReactNode }) {
   return (
     <main className="mx-auto grid w-full max-w-md gap-3 p-4 pb-24 md:max-w-5xl md:grid-cols-2 md:items-start md:gap-4 md:pb-8">

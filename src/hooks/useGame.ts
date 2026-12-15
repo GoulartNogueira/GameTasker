@@ -19,7 +19,6 @@ const TODOIST_PULL_EVERY = 30_000
 /** Push to Todoist this long after the last local write. */
 const TODOIST_PUSH_DELAY = 2_000
 
-/** What a quick-add produces. */
 export interface Draft {
   title: string
   size: Size
@@ -189,9 +188,7 @@ export function useGame() {
     rename: (id: string, title: string) => patchTask(id, { title }),
     setSize: (id: string, size: Size) => patchTask(id, { size }),
     setNotes: (id: string, notes: string) => patchTask(id, { notes: notes.trim() || null }),
-    /** Project, tags, priority. */
     setMeta: (id: string, patch: Partial<Pick<Task, 'project' | 'tags' | 'priority'>>) => patchTask(id, patch),
-    /** Move `id` to the slot of `overId` among its siblings. */
     reorder(id: string, overId: string) {
       const s = stateRef.current!
       const t = s.tasks.find((x) => x.id === id)!
@@ -239,18 +236,12 @@ export function useGame() {
       if (leafIds.length === 0) return
       const changed = game.planTasks(s.days, leafIds, day, today)
       if (changed.length === 0) return toast.error("Committed tasks can't be moved.")
-      const hadPending = game.pendingCommitted(s.days, s.tasks, today).length > 0
       run(
         (s) => ({ ...s, days: [...s.days.filter((d) => !changed.some((c) => c.day === d.day)), ...changed] }),
         () => api.upsertDays(changed),
       )
-      // Every unfinished committed task moved or dropped: that past commitment is over.
-      const after = stateRef.current!
-      const overdue = game.overdue(after.days, after.tasks, today)
-      if (hadPending && !game.pendingCommitted(after.days, after.tasks, today).some((t) => overdue.has(t.id))) closePast()
     },
     skip: () => applyFx(game.skip(today, stateRef.current!.days.find((d) => d.day === today))),
-    /** Reorder a day's plan: move `id` to the slot of `overId`. */
     reorderDay(day: string, id: string, overId: string) {
       const d = stateRef.current!.days.find((x) => x.day === day)
       const from = d?.task_ids.indexOf(id) ?? -1

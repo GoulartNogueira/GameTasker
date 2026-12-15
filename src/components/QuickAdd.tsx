@@ -39,7 +39,6 @@ export function useNames(tasks: Task[]) {
   }, [tasks])
 }
 
-/** Removable chip. */
 export function Chip({ icon, label, className, onRemove }: { icon?: React.ReactNode; label: React.ReactNode; className?: string; onRemove?: () => void }) {
   return (
     <span className={cn('inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs', className)}>
@@ -212,7 +211,6 @@ export function SmartInput({
   )
 }
 
-/** Remove a token's text (and one adjacent space) from `text`. */
 function cut(text: string, t: Token) {
   return (text.slice(0, t.start) + text.slice(t.end)).replace(/\s{2,}/g, ' ').trim()
 }

@@ -103,7 +103,6 @@ export function ancestors(tasks: Task[], t: Task): Task[] {
   return out
 }
 
-/** Titles of ancestors, root first. */
 export function ancestry(tasks: Task[], t: Task): string[] {
   return ancestors(tasks, t).map((p) => p.title)
 }
@@ -121,7 +120,7 @@ export type Phase = 'planning' | 'committed' | 'sealed' | 'free'
 
 /**
  * Oldest previous day whose commitment is still unresolved. Its open committed tasks show as overdue
- * ("Done then" can still seal it); the next commit, or moving them all elsewhere, closes it (resolveReview).
+ * ("Done then" can still seal it); the next commit closes it (resolveReview).
  */
 export function dayToReview(days: Day[], today: string): Day | undefined {
   return days.filter((d) => d.status === 'committed' && d.day < today).sort((a, b) => a.day.localeCompare(b.day))[0]
@@ -179,7 +178,6 @@ export function dayTasks(day: Day | undefined, tasks: Task[]): Task[] {
   return [...ts.filter((t) => day.committed_ids.includes(t.id)), ...ts.filter((t) => !day.committed_ids.includes(t.id))]
 }
 
-/** Is `id` part of a locked commitment of this day? */
 export const isCommitted = (d: Day, id: string) => (d.status === 'committed' || d.status === 'sealed') && d.committed_ids.includes(id)
 
 /** Where each task is planned (today or later). */
