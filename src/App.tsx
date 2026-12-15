@@ -50,7 +50,6 @@ function Game() {
     { id: '', label: 'Quests', icon: ListTodo },
     { id: 'plan', label: 'Plan', icon: CalendarDays },
   ]
-  // Bottom bar on phones; inline in the header from tablet width up.
   const tabButtons = (className: string) =>
     tabs.map((t) => (
       <button key={t.id} className={cn(className, (page || '') === t.id ? 'font-semibold text-foreground' : 'text-muted-foreground')} onClick={() => go(t.id)}>

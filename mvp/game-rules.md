@@ -29,7 +29,7 @@ stateDiagram-v2
     Planning --> Committed: Commit (before cutoff)
     Planning --> Free: cutoff passes / skip
     Committed --> Sealed: all committed done (also "Done then" on a later day)
-    Committed --> Broken: next commit, or all unfinished ones moved, while any undone
+    Committed --> Broken: next commit while any undone
 ```
 
 ## Planning
@@ -56,7 +56,7 @@ stateDiagram-v2
 ## Unfinished commitment (no separate screen)
 Committed tasks left undone show in **Overdue** (🔒) the next days, while that day stays open:
 - **Done then** → completed on that day, gets committed XP; the last one seals it (forgot to tick).
-- The day closes as **broken** (streak → 0, no XP loss, undone tasks to the **top** of their list) on the next commit (the commit sheet warns), or once all its undone tasks are moved/unplanned.
+- The day closes as **broken** (streak → 0, no XP loss, undone tasks to the **top** of their list) on the next commit (the commit sheet warns).
 
 Skipped commitment: no penalty, no bonuses.
 

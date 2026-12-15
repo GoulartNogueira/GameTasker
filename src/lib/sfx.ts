@@ -24,7 +24,6 @@ const play = (p: Params) => {
 const note = (f: number, len = 0.08, shape = 1, vol = 0.4) => play([vol, 0, f, 0.01, len, 0.12, shape])
 const seq = (fs: number[], gap: number, len?: number, shape?: number) => fs.forEach((f, i) => setTimeout(() => note(f, len, shape), i * gap))
 
-// Equal-tempered notes used below.
 const C5 = 523, E5 = 659, G5 = 784, C6 = 1047, E6 = 1319, G4 = 392
 
 export const sfx = {

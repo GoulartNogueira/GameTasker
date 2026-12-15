@@ -25,21 +25,17 @@ function Chest({ open, slam }: { open: boolean; slam?: boolean }) {
           <stop offset="1" stopColor="#ffd34d" stopOpacity="0" />
         </radialGradient>
       </defs>
-      {/* light from inside */}
       <ellipse className="chest-light" cx="60" cy="40" rx="55" ry="40" fill="url(#shine)" />
       <rect x="14" y="40" width="92" height="12" rx="3" fill="#2b1608" />
-      {/* body */}
       <rect x="10" y="46" width="100" height="50" rx="6" fill="url(#wood)" stroke="#4a2810" strokeWidth="2" />
       <rect x="22" y="46" width="9" height="50" fill="url(#gold)" />
       <rect x="89" y="46" width="9" height="50" fill="url(#gold)" />
       <rect x="10" y="86" width="100" height="6" fill="#4a2810" opacity=".35" />
-      {/* lid */}
       <g className="chest-lid">
         <path d="M10 48 V36 Q10 14 60 14 Q110 14 110 36 V48 Z" fill="url(#wood)" stroke="#4a2810" strokeWidth="2" />
         <path d="M22 48 V30 Q24 18 31 16.5 V48 Z M89 16.5 Q96 18 98 30 V48 H89 Z" fill="url(#gold)" />
         <rect x="10" y="44" width="100" height="5" fill="url(#gold)" />
       </g>
-      {/* padlock */}
       <g className={cn('padlock', slam && 'lock-slam')}>
         <path d="M53 52 V45 a7 7 0 0 1 14 0 V52" fill="none" stroke="#9a9a9a" strokeWidth="3.5" />
         <rect x="49" y="51" width="22" height="18" rx="3" fill="url(#gold)" stroke="#8a5a10" strokeWidth="1.5" />
