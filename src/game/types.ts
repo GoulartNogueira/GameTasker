@@ -1,5 +1,4 @@
 import type { Priority } from './capture.ts'
-import type { Build } from './progression.ts'
 import type { Size } from './rules.ts'
 
 export interface Task {
@@ -37,7 +36,8 @@ export interface PlanEntry {
   committed: boolean
 }
 
-export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete' | 'buy' | 'sell' | 'shield'
+/** shield_buy = a Streak Shield bought (coins only); shield = one used up instead of breaking the streak. */
+export type XpReason = 'task' | 'quest' | 'seal' | 'uncomplete' | 'shield_buy' | 'shield'
 
 export interface XpEvent {
   day: string
@@ -63,7 +63,10 @@ export interface GameState {
   xp: number
   streak: number
   coins: number
-  build: Build
+  /** Sealed commitments ever: each chest may drop an artifact. */
+  seals: number
+  /** Streak Shields owned. */
+  shields: number
 }
 
 /** Changes produced by a game action; applied locally and persisted. */
@@ -72,5 +75,4 @@ export interface Effects {
   xp: XpEvent[]
   day?: Day
   streak?: number
-  build?: Build
 }

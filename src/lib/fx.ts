@@ -1,5 +1,6 @@
 // Celebration queue (overlays shown one at a time) and the "+XP flies to the bar" effect.
 import type { Priority } from '@/game/capture'
+import type { Perk } from '@/game/progression'
 import type { Size } from '@/game/rules'
 
 export interface Loot {
@@ -8,7 +9,7 @@ export interface Loot {
 }
 export type Celebration =
   | { kind: 'commit'; keys: { size: Size | null; priority: Priority }[]; maxXp: number; tomorrow: boolean }
-  | { kind: 'seal'; loot: Loot[]; streak: number; coins: number }
+  | { kind: 'seal'; loot: Loot[]; streak: number; coins: number; artifact?: Pick<Perk, 'icon' | 'name' | 'desc'> }
   | { kind: 'level'; level: number }
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches

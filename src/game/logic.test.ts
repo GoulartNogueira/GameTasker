@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_BUILD } from './progression.ts'
 import { BASE_RULES as r } from './rules.ts'
 import { localTime } from './time.ts'
 import type { Day, GameState, Task } from './types.ts'
@@ -40,7 +39,7 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   priority: 4,
   ...extra,
 })
-const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, coins: 0, streak, build: EMPTY_BUILD })
+const state = (tasks: Task[], days: Day[] = [], streak = 0): GameState => ({ tasks, days, xp: 0, coins: 0, streak, seals: 0, shields: 0 })
 const total = (fx: { xp: { amount: number }[] }) => fx.xp.reduce((s, e) => s + e.amount, 0)
 
 describe('streak & level', () => {

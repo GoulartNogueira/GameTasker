@@ -1,26 +1,25 @@
 // Runs the app's own game rules (src/game) on the server and persists their effects.
-import { completeTask, dayToReview, levelInfo, resolveReview, uncompleteTask, type Earned } from '../../../src/game/logic.ts'
-import { buildAction, normalizeBuild, type BuildAction } from '../../../src/game/progression.ts'
+import { buyShield as buyShieldFx, completeTask, dayToReview, playerRules, resolveReview, uncompleteTask, type Earned } from '../../../src/game/logic.ts'
 import { getRules } from '../../../src/game/rules.ts'
 import { localTime } from '../../../src/game/time.ts'
 import type { Day, Effects, GameState, Task } from '../../../src/game/types.ts'
 import { check, db, HttpError } from './server.ts'
 
 export const TASK_COLS = 'id,parent_id,title,size,position,done_at,done_day,notes,project,tags,priority'
-/** Base rules: time zone only. Game actions use the player's own rules (`getRules(state.build)`). */
+/** Base rules: time zone only. Game actions use the player's own rules (`playerRules(state)`). */
 export const rules = getRules()
 export const dayOf = (at: Date) => localTime(at, rules.timeZone).day
 
 /**
  * Open tasks (+ `extraIds`, active commitments' tasks and their ancestors), active commitments and
- * plans from today on, streak and build. XP and coins are left at 0 (see `totals`).
+ * plans from today on, and the totals (XP, coins, streak, seals, shields).
  */
 export async function loadState(uid: string, extraIds: string[] = []): Promise<GameState> {
   const today = dayOf(new Date())
-  const [tasks, daysRes, profile] = await Promise.all([
+  const [tasks, daysRes, t] = await Promise.all([
     db.from('tasks').select(TASK_COLS).eq('user_id', uid).is('done_at', null),
     db.from('days').select('day,status,task_ids,committed_ids').eq('user_id', uid).or(`status.eq.committed,day.gte.${today}`),
-    db.from('profiles').select('streak,build').eq('user_id', uid).maybeSingle(),
+    totals(uid),
   ])
   const all = check(tasks) as Task[]
   const days = check(daysRes) as Day[]
@@ -33,12 +32,11 @@ export async function loadState(uid: string, extraIds: string[] = []): Promise<G
     all.push(...more)
     ids = more.map((t) => t.parent_id).filter((p): p is string => !!p)
   }
-  const p = check(profile)
-  return { tasks: all, days, xp: 0, coins: 0, streak: p?.streak ?? 0, build: normalizeBuild(p?.build) }
+  return { tasks: all, days, ...t }
 }
 
 export async function persist(uid: string, fx: Effects) {
-  if (fx.taskPatches.length || fx.xp.length || fx.day || fx.streak !== undefined || fx.build) check(await db.rpc('apply_effects', { uid, fx }))
+  if (fx.taskPatches.length || fx.xp.length || fx.day || fx.streak !== undefined) check(await db.rpc('apply_effects', { uid, fx }))
 }
 
 /** Net XP and coins earned per task, from the ledger. */
@@ -60,7 +58,7 @@ async function earned(uid: string, ids: string[]): Promise<Earned> {
 export async function complete(uid: string, id: string, at = new Date(), day?: string): Promise<Effects> {
   if (day && !(day < dayOf(at) && (await plannedOn(uid, id, day)))) throw new HttpError(400, 'Not planned for that day')
   const s = await loadState(uid)
-  const fx = completeTask(s, id, day ?? dayOf(at), at, getRules(s.build))
+  const fx = completeTask(s, id, day ?? dayOf(at), at, playerRules(s))
   await persist(uid, fx)
   return fx
 }
@@ -72,7 +70,7 @@ async function plannedOn(uid: string, id: string, day: string): Promise<boolean>
 
 export async function uncomplete(uid: string, id: string): Promise<Effects> {
   const s = await loadState(uid, [id])
-  const fx = uncompleteTask(s, id, await earned(uid, s.tasks.filter((t) => t.done_at).map((t) => t.id)), getRules(s.build))
+  const fx = uncompleteTask(s, id, await earned(uid, s.tasks.filter((t) => t.done_at).map((t) => t.id)), playerRules(s))
   await persist(uid, fx)
   return fx
 }
@@ -80,16 +78,14 @@ export async function uncomplete(uid: string, id: string): Promise<Effects> {
 export async function review(uid: string, doneIds: string[]): Promise<Effects> {
   const s = await loadState(uid)
   const d = dayToReview(s.days, dayOf(new Date()))
-  const fx = d ? resolveReview(s, d, doneIds, new Date(), getRules(s.build)) : { taskPatches: [], xp: [] }
+  const fx = d ? resolveReview(s, d, doneIds, new Date(), playerRules(s)) : { taskPatches: [], xp: [] }
   await persist(uid, fx)
   return fx
 }
 
-/** Skill points, stats, shop and gear: validated with the same rules as the client. */
-export async function build(uid: string, a: BuildAction): Promise<Effects> {
-  const [s, t] = await Promise.all([loadState(uid), totals(uid)])
-  const r = getRules(s.build)
-  const fx = buildAction({ ...s, xp: t.xp, coins: t.coins }, a, levelInfo(t.xp, r).level, r, dayOf(new Date()))
+export async function buyShield(uid: string): Promise<Effects> {
+  const s = await loadState(uid)
+  const fx = buyShieldFx(s, dayOf(new Date()), playerRules(s))
   if (typeof fx === 'string') throw new HttpError(400, fx)
   await persist(uid, fx)
   return fx
@@ -97,9 +93,9 @@ export async function build(uid: string, a: BuildAction): Promise<Effects> {
 
 export async function totals(uid: string) {
   const [xp, profile] = await Promise.all([
-    db.from('xp_totals').select('xp,coins').eq('user_id', uid).maybeSingle(),
-    db.from('profiles').select('streak,build').eq('user_id', uid).maybeSingle(),
+    db.from('xp_totals').select('xp,coins,seals,shields').eq('user_id', uid).maybeSingle(),
+    db.from('profiles').select('streak').eq('user_id', uid).maybeSingle(),
   ])
-  const p = check(profile)
-  return { xp: check(xp)?.xp ?? 0, coins: check(xp)?.coins ?? 0, streak: p?.streak ?? 0, build: normalizeBuild(p?.build) }
+  const x = check(xp)
+  return { xp: x?.xp ?? 0, coins: x?.coins ?? 0, seals: x?.seals ?? 0, shields: x?.shields ?? 0, streak: check(profile)?.streak ?? 0 }
 }

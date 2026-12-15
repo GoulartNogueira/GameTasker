@@ -1,9 +1,7 @@
 // Pure game logic: no I/O, no React. Every action returns Effects.
 import type { Priority } from './capture.ts'
-import { normalizeBuild } from './progression.ts'
-import type { Rules } from './rules.ts'
+import { BASE_RULES, getRules, type Rules, type Size } from './rules.ts'
 import { addDays } from './time.ts'
-import type { Size } from './rules.ts'
 import type { Day, DayStats, Effects, GameState, PlanEntry, Task } from './types.ts'
 
 // ---------- XP, streak, level ----------
@@ -12,10 +10,13 @@ export function streakMultiplier(streak: number, r: Rules): number {
   return Math.min(1 + r.streakStep * streak, r.streakMultiplierCap)
 }
 
-/** Every XP gain: base × streak multiplier × XP multiplier (Focus), rounded. */
+/** Every XP gain: base × streak multiplier × XP multiplier, rounded. */
 export function withStreak(baseXp: number, streak: number, r: Rules): number {
   return Math.round(baseXp * streakMultiplier(streak, r) * r.xpMultiplier)
 }
+
+/** The player's rules: base + perks of their level + artifacts of their seals. */
+export const playerRules = (s: { xp: number; seals: number }) => getRules({ level: levelInfo(s.xp, BASE_RULES).level, seals: s.seals })
 
 // ---------- Coins ----------
 
@@ -38,7 +39,7 @@ export function taskCoins(t: Task, day: string, r: Rules): number {
 /** Chest coins when a commitment seals: grows with what was committed. */
 export function chestCoins(committed: Task[], day: string, r: Rules): number {
   const base = r.coins.chestBase + committed.reduce((s, t) => s + baseCoins(t, r), 0)
-  return Math.round(base * (0.75 + roll(`chest:${day}`) / 2) * r.chestMultiplier * r.coinMultiplier)
+  return Math.round(base * (0.75 + roll(`chest:${day}`) / 2) * r.coinMultiplier)
 }
 
 export function levelInfo(xp: number, r: Rules) {
@@ -305,7 +306,7 @@ class Draft {
   tasks: Task[]
   days: Day[]
   streak: number
-  build: GameState['build']
+  shields: number
   fx: Effects = { taskPatches: [], xp: [] }
   private r: Rules
   private nowIso: string
@@ -316,7 +317,7 @@ class Draft {
     this.tasks = s.tasks.map((t) => ({ ...t }))
     this.days = s.days
     this.streak = s.streak
-    this.build = normalizeBuild(s.build)
+    this.shields = s.shields
   }
 
   private patch(t: Task, patch: Partial<Task>) {
@@ -367,16 +368,13 @@ class Draft {
     this.setStreak(this.streak + 1)
   }
 
-  /** A broken commitment resets the streak, unless a Streak Shield is used up. */
+  /** A broken commitment resets the streak (keeping `streakKeep` of it), unless a Streak Shield is used up. */
   breakStreak(day: string) {
-    const shields = this.build.owned.streakShield ?? 0
-    if (shields > 0 && this.streak > 0) {
-      const owned: Record<string, number> = { ...this.build.owned, streakShield: shields - 1 }
-      if (!owned.streakShield) delete owned.streakShield
-      this.build = { ...this.build, owned }
-      this.fx.build = this.build
+    if (this.streak === 0) return this.setStreak(0)
+    if (this.shields > 0) {
+      this.shields--
       this.fx.xp.push({ day, reason: 'shield', task_id: null, amount: 0 })
-    } else this.setStreak(0)
+    } else this.setStreak(Math.floor(this.streak * this.r.streakKeep))
   }
 
   allDone(d: Day) {
@@ -447,12 +445,21 @@ export function applyEffects(s: GameState, fx: Effects): GameState {
     return patches.length ? Object.assign({ ...t }, ...patches.map((p) => p.patch)) : t
   })
   const days = fx.day ? [...s.days.filter((d) => d.day !== fx.day!.day), fx.day] : s.days
+  const count = (reason: string) => fx.xp.filter((e) => e.reason === reason).length
   return {
     tasks,
     days,
     xp: s.xp + fx.xp.reduce((sum, e) => sum + e.amount, 0),
     coins: s.coins + fx.xp.reduce((sum, e) => sum + (e.coins ?? 0), 0),
     streak: fx.streak ?? s.streak,
-    build: fx.build ?? s.build,
+    seals: s.seals + count('seal'),
+    shields: s.shields + count('shield_buy') - count('shield'),
   }
+}
+
+/** Buy one Streak Shield, or why not. */
+export function buyShield(s: GameState, today: string, r: Rules): Effects | string {
+  if (s.shields >= r.shield.max) return `You can hold ${r.shield.max} shields.`
+  if (s.coins < r.shield.price) return `Needs ${r.shield.price - s.coins} more coins.`
+  return { taskPatches: [], xp: [{ day: today, reason: 'shield_buy', task_id: null, amount: 0, coins: -r.shield.price }] }
 }

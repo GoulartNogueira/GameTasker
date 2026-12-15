@@ -1,6 +1,6 @@
-// All game numbers live here. Always read them through getRules(build) so that
-// skills, stats and gear override them without touching game logic.
-import { applyBuild, type Build } from './progression.ts'
+// All game numbers live here. Always read them through getRules(progress) so that
+// level perks and artifacts change them without touching game logic.
+import { artifactsAt, perksAt } from './progression.ts'
 
 export type Size = 'S' | 'M' | 'L'
 
@@ -17,19 +17,15 @@ export interface Rules {
   streakMultiplierCap: number
   /** Level n -> n+1 costs levelBase * n XP. */
   levelBase: number
-  /** Every XP gain × this (Focus stat). */
+  /** Every XP gain × this. */
   xpMultiplier: number
   /** Coins: base per size × priority factor × random 0.5-1.5 × coinMultiplier (at least 1). */
   coins: { size: Record<Size, number>; priority: Record<1 | 2 | 3 | 4, number>; quest: number; chestBase: number }
   coinMultiplier: number
-  /** Seal chest coins = (chestBase + base coins of committed tasks) × random 0.75-1.25 × chestMultiplier × coinMultiplier. */
-  chestMultiplier: number
-  /** Shop prices × this. */
-  priceMultiplier: number
-  /** Share of the price given back when selling (experimental: full refund). */
-  sellRefund: number
-  /** Skill points: one per level above 1, plus this. */
-  bonusPoints: number
+  /** Share of the streak kept when a commitment breaks (rounded down). */
+  streakKeep: number
+  /** A Streak Shield is used up instead of breaking the streak. */
+  shield: { price: number; max: number }
 }
 
 export const BASE_RULES: Rules = {
@@ -50,13 +46,14 @@ export const BASE_RULES: Rules = {
   xpMultiplier: 1,
   coins: { size: { S: 2, M: 5, L: 12 }, priority: { 1: 2, 2: 1.5, 3: 1.25, 4: 1 }, quest: 5, chestBase: 10 },
   coinMultiplier: 1,
-  chestMultiplier: 1,
-  priceMultiplier: 1,
-  sellRefund: 1,
-  bonusPoints: 0,
+  streakKeep: 0,
+  shield: { price: 150, max: 3 },
 }
 
-/** Base rules with the player's skills, stats and equipped gear folded in. */
-export function getRules(build?: Build | null): Rules {
-  return build ? applyBuild(structuredClone(BASE_RULES), build) : BASE_RULES
+/** Base rules with the perks of `level` and the artifacts of `seals` sealed chests. */
+export function getRules(progress?: { level: number; seals: number }): Rules {
+  if (!progress) return BASE_RULES
+  const r = structuredClone(BASE_RULES)
+  for (const p of [...perksAt(progress.level), ...artifactsAt(progress.seals)]) p.apply(r)
+  return r
 }

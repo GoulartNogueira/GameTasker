@@ -1,6 +1,6 @@
 # Game Rules
 
-All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules(build)`, so skills, stats and gear change them without touching game logic. Values marked ❓ are first guesses.
+All numbers are **rule parameters**: constants in `src/game/rules.ts`, always read through `getRules(progress)`, so level perks and artifacts change them without touching game logic. Values marked ❓ are first guesses.
 
 ## Tasks
 - Infinite subtask nesting. Only **leaf** tasks (no open children) have a size, can be committed and earn task XP.
@@ -66,47 +66,43 @@ Skipped commitment: no penalty, no bonuses.
 ## Level
 Level n → n+1 costs `100 × n` XP. Header always shows level, XP bar, streak 🔥.
 
-## Progression (experimental)
-Catalog and validation in `src/game/progression.ts`; `getRules(build)` folds the player's build into the rules, on client and server alike. **Everything is reversible** for balance testing: unlearn, respec, sell at full refund (`sellRefund = 1`).
+## Progression
+Passive: nothing to allocate, so no decision paralysis. Defined in `src/game/progression.ts`; `getRules({ level, seals })` folds it into the rules on client and server. Everything is derived from the XP ledger: no extra storage.
 
 ```mermaid
 flowchart LR
-  L[Level up] -->|+1 point| P[Skill points]
-  P --> S[Stats]
-  P --> K[Skill tree]
-  T[Task done] -->|coins| C[Coins]
-  Q[Commitment sealed] -->|chest coins| C
-  C --> Shop --> G[Gear] -->|adds| S
-  Shop --> X[Streak Shield]
-  S --> R[getRules]
-  K --> R
+  T[Task done] -->|XP + coins| L[Level] -->|auto| P[Level perks]
+  Q[Commitment sealed] -->|chest: coins| C[Coins]
+  Q -->|Nth chest| A[Artifacts]
+  T --> C -->|only choice| S[Streak Shield]
+  P & A --> R[getRules]
 ```
 
-### Skill points
-One per level above 1 (`level − 1 + bonusPoints`). Spent on stat points or skill ranks, 1 point each.
-
-### Stats (max 10 points each; gear adds on top)
-| Stat | Per point |
+### Level perks (automatic)
+| Lv | Perk |
 |---|---|
-| 🧠 Focus | +3% XP |
-| 🍀 Luck | +8% coins |
-| 🛡️ Grit | +1 daily capacity |
-| ⚡ Drive | +0.1 commit multiplier |
+| 3 | +2 capacity |
+| 5 | +0.5 commit multiplier |
+| 7 | +0.5 streak cap |
+| 10 | +2 capacity |
+| 13 | +20 seal XP |
+| 16 | +0.5 commit multiplier |
 
-### Skill tree (a child needs ≥1 rank in its parent)
-| Branch | Skill (per rank, max) |
+### Artifacts (dropped by the Nth sealed chest, cumulative)
+| Chest | Artifact |
 |---|---|
-| ⛓️ Oath | Iron Oath +0.25 commit mult (4) → Golden Seal +10 seal XP (3), Broad Shoulders +2 capacity (3) → Night Owl +1 h commit cutoff (3) |
-| 🔥 Flame | Kindling +0.02 streak step (3) → Bonfire +0.25 streak cap (4) → Phoenix +5% XP (2) |
-| 🗺️ Explorer | Cartographer +10 quest XP (3) → Small Wins +4 XP on S (3), Big Game +20 XP on L (3) |
-| 💰 Fortune | Deep Pockets +15% coins (3) → Chest Master +50% chest coins (2), Haggler −10% prices (2, prices ≥ ×0.5) |
+| 1 | 🪶 +10% coins |
+| 3 | 🕯️ Ember: a broken streak keeps half |
+| 5 | 🧭 +10 quest XP |
+| 8 | 🍀 +20% coins |
+| 12 | 🏺 +1 h commit window |
+| 18 | 👑 +0.25 commit multiplier |
+| 25 | 🥚 +10% XP |
 
 ### Coins ❓
-- **Task**: `size coins (S 2 / M 5 / L 12) × priority (p1 ×2, p2 ×1.5, p3 ×1.25, p4 ×1) × roll 0.5–1.5 × coin multiplier`, min 1. Quest (parent auto-complete): +5.
-- **Chest** (seal): `(10 + base coins of every committed task) × roll 0.75–1.25 × chest mult × coin mult`. Bigger/more important commitments → bigger chest.
-- The roll is a hash of `task id + day` (chest: day), so client and server agree and re-completing the same day can't re-roll.
-- Un-complete takes back the coins too (balance may go negative if they were spent).
+- **Task**: `size (S 2 / M 5 / L 12) × priority (p1 ×2, p2 ×1.5, p3 ×1.25, p4 ×1) × roll 0.5–1.5 × coin multiplier`, min 1. Quest (parent auto-complete): +5.
+- **Chest** (seal): `(10 + base coins of every committed task) × roll 0.75–1.25 × coin multiplier`.
+- The roll is a hash of `task id + day` (chest: day): client and server agree; re-completing can't re-roll. Un-complete takes the coins back.
 
-### Shop
-- **Gear**: 4 slots (head, body, weapon, trinket), 3 tiers each (40–800 🪙), adds stats while equipped.
-- **Streak Shield** (150 🪙, stack 3): used up automatically when a commitment breaks with streak > 0; the streak stays. Scarce on purpose: it weakens the pre-commitment bet.
+### Streak Shield (the only purchase)
+150 🪙, hold up to 3. Used up automatically when a commitment breaks with streak > 0: the streak stays. Scarce on purpose: it weakens the pre-commitment bet.

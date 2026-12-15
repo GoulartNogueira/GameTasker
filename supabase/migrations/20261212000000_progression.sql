@@ -1,16 +1,17 @@
--- Progression (experimental): coins ride on the XP ledger; skills, stats, owned items and gear live in profiles.build.
+-- Progression: coins ride on the XP ledger. Seals (artifact drops) and Streak Shields are counted from it too.
 
 alter table public.xp_events add column coins integer not null default 0;
 alter table public.xp_events drop constraint xp_events_reason_check;
 alter table public.xp_events add constraint xp_events_reason_check
-  check (reason in ('task', 'quest', 'seal', 'uncomplete', 'buy', 'sell', 'shield'));
+  check (reason in ('task', 'quest', 'seal', 'uncomplete', 'shield_buy', 'shield'));
 
 create or replace view public.xp_totals with (security_invoker = true) as
-  select user_id, coalesce(sum(amount), 0)::integer as xp, coalesce(sum(coins), 0)::integer as coins
+  select user_id,
+    coalesce(sum(amount), 0)::integer as xp,
+    coalesce(sum(coins), 0)::integer as coins,
+    (count(*) filter (where reason = 'seal'))::integer as seals,
+    (count(*) filter (where reason = 'shield_buy') - count(*) filter (where reason = 'shield'))::integer as shields
   from public.xp_events group by user_id;
-
--- { skills: {key: rank}, stats: {key: n}, owned: {item: count}, equipped: {slot: item} }. Written by the game function.
-alter table public.profiles add column build jsonb not null default '{}';
 
 create or replace function public.apply_effects(uid uuid, fx jsonb) returns void
 language plpgsql set search_path = '' as $$
@@ -47,13 +48,8 @@ begin
     on conflict (user_id) do update set streak = excluded.streak;
   end if;
 
-  if fx ? 'build' then
-    insert into public.profiles (user_id, build) values (uid, fx->'build')
-    on conflict (user_id) do update set build = excluded.build;
-  end if;
-
   -- A purchase can't take coins below zero (two purchases racing). Un-completing may: coins already spent.
-  if exists (select 1 from jsonb_array_elements(coalesce(fx->'xp', '[]')) e where e->>'reason' = 'buy')
+  if exists (select 1 from jsonb_array_elements(coalesce(fx->'xp', '[]')) e where e->>'reason' = 'shield_buy')
      and (select coalesce(sum(coins), 0) from public.xp_events where user_id = uid) < 0 then
     raise exception 'not enough coins';
   end if;

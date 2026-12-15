@@ -17,10 +17,8 @@ The commit chest (`Celebrations.tsx`) gets one keyhole per committed task; each 
 - Simplest: an Edge Function `/api/tasks` that checks a hashed token from `api_tokens` and uses the service role, scoped to that user. Keeps game logic consistency if completions go through it (port `completeTask` or move actions to Postgres RPCs — see `tech.md`).
 - Prerequisite for Telegram bot, Habitica sync, widget.
 
-## 4. Gamification: skill tree / stats — ✅ experimental version shipped
-See `game-rules.md` → Progression. Next steps once balance is known:
-- Remove free respec/full refund: respec costs coins (or a "Respec Scroll"), selling refunds 50%.
-- Cap gear stats per tier so stats can't trivialise capacity.
+## 4. Gamification — ✅ passive version shipped
+See `game-rules.md` → Progression. Kept deliberately choice-free (ADHD-friendly). Tune perk levels and artifact chests after real use.
 
 ## 5. Better authentication
 Email OTP is fine for one user. Add Google/Passkeys via Supabase Auth providers (config only, no code beyond a button). Passkeys fit the installed PWA best.
@@ -33,13 +31,13 @@ Email OTP is fine for one user. Add Google/Passkeys via Supabase Auth providers 
 ## 7. Habitica integration
 - Habitica API: push completions as "To-Do" scoring to earn Habitica rewards. Questionable value: two competing game economies. Consider only if the owner keeps a Habitica party/social reason.
 
-## 8. More progression (follow-ups to #4)
-Ordered by value ÷ effort.
-- **Potions** (consumables with a duration): "XP Elixir" ×1.5 XP until end of day; "Capacity Tonic" +3 capacity for the next commitment. Needs `build.effects: {key, until}` read by `getRules(build, today)`.
-- **Classes** at level 5 (pick one, switchable for a fee): *Knight* (commit ×+0.5, no side-quest XP bonus), *Ranger* (side quests +50% XP), *Merchant* (coins +30%), *Monk* (streak cap +0.5). A class = a free hidden skill rank set.
-- **Achievements** with one-time coin rewards: first seal, 7-day streak, 100 tasks, all priorities cleared, L task finished before noon. Derived from the ledger; store claimed keys in `build.achievements`.
-- **Cosmetics**: header title ("the Relentless"), chest skins, XP bar colors. Pure coin sink, no balance risk.
-- **Daily bounty**: one random open task marked 💎 each morning: +100% coins when done today. Roll with `roll(user + day)`.
-- **Set bonuses**: equipping a full tier (e.g. all Dragon gear) unlocks a perk.
-- **Item rarity / loot drops**: chests may drop gear (rarity from `roll(chest:day)`), selling duplicates for coins.
-- **Coin decay / taxes** only if inflation shows up in testing.
+## 8. Progression ideas (game-mechanic changes, not built)
+Only add choices that change how the day is played, never menus of stats. Ordered by value ÷ effort.
+- **Bigger promise, bigger chest**: committing above a threshold (e.g. ≥ 80% of capacity) upgrades the chest tier (more coins, earlier artifact). The commit decision is the only lever.
+- **Streak decay instead of reset**: base rule `streakKeep = 0.5` for everyone (now an artifact); shields then only matter for long streaks.
+- **Daily bounty**: one open task marked 💎 each morning (`roll(user + day)`), double coins if done today.
+- **Drop a committed task**: spend coins to remove one committed task (1×/week), instead of breaking. Weakens commitment; keep expensive.
+- **Coin sinks without choices**: cosmetic chest skins / header titles unlocked by total coins earned, not spent.
+- **Achievements** with one-time coins (first seal, 7-day streak, 100 tasks), derived from the ledger.
+- **Classes** (one choice at level 5, e.g. Knight: commit ×+0.5 / Ranger: side quests +50% XP). Only if the passive tracks feel flat.
+- Rejected for now: skill trees, stat allocation, equipment slots, selling — too many decisions (tried and removed).

@@ -1,5 +1,4 @@
 // Persistence only: maps game state/effects to Supabase tables.
-import { normalizeBuild, type Build, type BuildAction } from '@/game/progression'
 import type { Day, Effects, GameState, Task } from '@/game/types'
 import { supabase } from './supabase'
 
@@ -16,8 +15,8 @@ export async function loadState(sinceDay: string, daysSince: string): Promise<Ga
   const [tasks, days, xp, profile] = await Promise.all([
     supabase.from('tasks').select(TASK_COLS).or(`done_at.is.null,done_day.gte.${sinceDay}`),
     supabase.from('days').select(DAY_COLS).or(`status.eq.committed,day.gte.${daysSince}`),
-    supabase.from('xp_totals').select('xp,coins').maybeSingle(),
-    supabase.from('profiles').select('streak,build').maybeSingle(),
+    supabase.from('xp_totals').select('xp,coins,seals,shields').maybeSingle(),
+    supabase.from('profiles').select('streak').maybeSingle(),
   ])
   if (!check(profile)) check(await supabase.from('profiles').upsert({}, { onConflict: 'user_id', ignoreDuplicates: true }))
   return {
@@ -25,8 +24,9 @@ export async function loadState(sinceDay: string, daysSince: string): Promise<Ga
     days: check(days) as Day[],
     xp: check(xp)?.xp ?? 0,
     coins: check(xp)?.coins ?? 0,
+    seals: check(xp)?.seals ?? 0,
+    shields: check(xp)?.shields ?? 0,
     streak: check(profile)?.streak ?? 0,
-    build: normalizeBuild(check(profile)?.build),
   }
 }
 
@@ -72,10 +72,12 @@ async function invoke<T>(name: string, body: object = {}): Promise<T> {
   return data as T
 }
 
-export type GameAction = { action: 'complete'; id: string; day?: string } | { action: 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] } | BuildAction
+export type GameAction = { action: 'complete'; id: string; day?: string } | { action: 'uncomplete'; id: string } | { action: 'review'; doneIds: string[] } | { action: 'buyShield' }
 
-/** Runs an XP/coin-earning or build action on the server; returns the authoritative totals. */
-export const gameAction = (a: GameAction) => invoke<{ xp: number; coins: number; streak: number; build: Build }>('game', a)
+export type Totals = Pick<GameState, 'xp' | 'coins' | 'streak' | 'seals' | 'shields'>
+
+/** Runs an XP/coin action on the server; returns the authoritative totals. */
+export const gameAction = (a: GameAction) => invoke<Totals>('game', a)
 
 export const todoist = (route: 'authorize' | 'pull' | 'push' | 'disconnect') =>
   invoke<{ connected?: boolean; changed?: boolean; url?: string }>(`todoist/${route}`)

@@ -9,13 +9,13 @@
 | Tests | Vitest on pure game logic |
 
 ## Structure
-- `src/game/rules.ts` — every game number; read via `getRules(build)` (folds skills, stats, gear).
-- `src/game/progression.ts` — skills, stats, items catalog; `buildAction` validates learn/unlearn/stat/respec/buy/sell/equip.
+- `src/game/rules.ts` — every game number; read via `getRules({ level, seals })` (`playerRules(state)`).
+- `src/game/progression.ts` — level perks and artifacts (passive, derived from the ledger).
 - `src/game/capture.ts` — parses quick-add shortcuts (dictionary + whole-word regex, accent-insensitive).
 - `src/game/logic.ts` — pure rules (XP, streak, level, day phase, commit, complete, uncomplete, review). Actions return `Effects`. Imported by the edge functions too (imports keep `.ts` extensions for Deno).
 - `src/hooks/useGame.ts` — applies `Effects` optimistically, persists them, resyncs on error; Todoist pull on load/focus, push after writes.
 - `src/lib/api.ts` — Supabase reads/writes and function calls.
-- `supabase/functions/game` — complete / uncomplete / review / build actions on the server; the only writer of XP, coins, streak and build.
+- `supabase/functions/game` — complete / uncomplete / review / buyShield on the server; the only writer of XP, coins and streak.
 - `supabase/functions/todoist` — OAuth, push, pull, webhook. Mapping in `_shared/mapping.ts`.
 - `supabase/migrations/` — schema + RLS.
 
@@ -26,12 +26,12 @@ erDiagram
   tasks { uuid id; uuid parent_id; text title; text notes; text size; float position; timestamptz done_at; date done_day; text project; text_array tags; int priority; text todoist_id; jsonb todoist; timestamptz updated_at; timestamptz synced_at }
   days { date day; text status; uuid_array task_ids; uuid_array committed_ids }
   xp_events { date day; int amount; int coins; text reason; uuid task_id }
-  profiles { int streak; jsonb build }
+  profiles { int streak }
 ```
 - `days.task_ids` = the day's plan (editable); `days.committed_ids` = locked commitment, a subset picked at commit.
 - `days.status`: planned → committed → sealed | broken; or skipped.
 - Projects/tags are plain columns; their pick-lists are derived from tasks (no tables until they need own fields).
-- Coins ride on the same ledger (`xp_events.coins`; purchases/sales are rows with 0 XP); `xp_totals` sums both. `profiles.build` = skills, stats, owned items, equipped gear.
+- Coins ride on the same ledger (`xp_events.coins`). `xp_totals` also counts `seals` (artifact drops) and `shields` (`shield_buy` − `shield` rows): progression needs no table of its own.
 - XP is an append-only ledger written only by the server (`apply_effects` RPC, atomic); `xp_totals` view sums it. Un-complete adds negative `uncomplete` rows.
 - Day boundaries use `rules.timeZone` (America/Sao_Paulo).
 - Task/plan writes are client-side, not transactional (acceptable for single user); XP-earning actions go through the `game` function.
